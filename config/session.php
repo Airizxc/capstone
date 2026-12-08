@@ -27,9 +27,9 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-/** Idle timeout in seconds (default 30 minutes). */
+/** Idle timeout in seconds (default 5 minutes). */
 if (!defined('SMS_SESSION_IDLE_SECONDS')) {
-    define('SMS_SESSION_IDLE_SECONDS', 30 * 60);
+    define('SMS_SESSION_IDLE_SECONDS', 5 * 60);
 }
 
 /**
@@ -44,15 +44,15 @@ function smsEnforceSessionTimeout(): void
     $now = time();
     $last = (int) ($_SESSION['last_activity'] ?? $now);
 
-    $idleMinutes = 30;
+    $idleMinutes = 5;
     if (function_exists('smsSetting')) {
-        $idleMinutes = max(1, (int) smsSetting('session_timeout_minutes', '30'));
+        $idleMinutes = max(1, (int) smsSetting('session_timeout_minutes', '5'));
     } elseif (defined('SMS_SESSION_IDLE_SECONDS')) {
         $idleMinutes = (int) max(1, SMS_SESSION_IDLE_SECONDS / 60);
     }
     $idleSeconds = $idleMinutes * 60;
 
-    if (($now - $last) > $idleSeconds) {
+    if (($now - $last) >= $idleSeconds) {
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $params = session_get_cookie_params();
