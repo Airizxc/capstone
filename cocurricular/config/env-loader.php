@@ -30,10 +30,17 @@ if (!function_exists('cocurricular_load_env')) {
         // Candidate 2: Inside modules/cocurricular/config/.env
         $candidatePaths[] = __DIR__ . '/.env';
 
-        // Candidate 3: Root SMS2 system .env (3 levels up if in modules/cocurricular/config)
+        // Candidate 3: Inside cocurricular_backup/.env or cocurricular_old/.env
+        $candidatePaths[] = dirname(__DIR__, 2) . '/cocurricular_backup/.env';
+        $candidatePaths[] = dirname(__DIR__, 2) . '/cocurricular_old/.env';
+
+        // Candidate 4: Root SMS2 system .env (3 levels up if in modules/cocurricular/config)
         $candidatePaths[] = dirname(__DIR__, 3) . '/.env';
 
-        // Candidate 4: Root repository .env (2 levels up if in cocurricular/config)
+        // Candidate 5: Root config directory .env or local.php
+        $candidatePaths[] = dirname(__DIR__, 3) . '/config/.env';
+
+        // Candidate 6: Root repository .env (2 levels up if in cocurricular/config)
         $candidatePaths[] = dirname(__DIR__, 2) . '/.env';
 
         $found = false;

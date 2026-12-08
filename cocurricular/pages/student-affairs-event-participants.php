@@ -1,21 +1,28 @@
 <?php
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../includes/authentication.php';
+require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../includes/cocurricular-db.php';
 
 requireAuth();
-if (getCurrentUserRoleKey() !== 'osa' || !userCanAccessModule('cocurricular')) {
+$currentUserId = (int) getCurrentUserId();
+$isOsaAdmin = smsRoleAllowedForModule(['osa', 'staff'], 'cocurricular');
+$assignedClubs = cocurricularGetClubsForFacultyAdviser($currentUserId);
+$isFacultyAdviser = !empty($assignedClubs);
+
+if (!$isOsaAdmin && !$isFacultyAdviser) {
     http_response_code(403);
     exit('Unauthorized');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireCsrf($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
     header('Content-Type: application/json');
     $participantId = (int) ($_POST['participant_id'] ?? 0);
     $action = (string) ($_POST['action'] ?? '');
     $result = match ($action) {
-        'approve' => cocurricularReviewEventParticipant($participantId, (int) getCurrentUserId(), 'Approved'),
-        'reject' => cocurricularReviewEventParticipant($participantId, (int) getCurrentUserId(), 'Rejected', (string) ($_POST['rejection_note'] ?? '')),
+        'approve' => cocurricularReviewEventParticipant($participantId, $currentUserId, 'Approved'),
+        'reject' => cocurricularReviewEventParticipant($participantId, $currentUserId, 'Rejected', (string) ($_POST['rejection_note'] ?? '')),
         default => ['status' => 'error'],
     };
     $messages = [
@@ -23,25 +30,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'rejected' => 'Participation request rejected.',
         'invalid_reason' => 'A rejection reason is required.',
         'invalid_transition' => 'Only pending requests can be reviewed.',
+        'unauthorized' => 'You are not authorized to review this participant.',
         'error' => 'Unable to update the participation request.',
     ];
     $status = (string) ($result['status'] ?? 'error');
+    if ($status === 'unauthorized') {
+        http_response_code(403);
+    }
     echo json_encode(['success' => in_array($status, ['approved', 'rejected'], true), 'status' => $status, 'message' => $messages[$status] ?? $messages['error']], JSON_THROW_ON_ERROR);
     exit;
 }
 
-$events = cocurricularFetchEventsForManagement();
+if ($isOsaAdmin) {
+    $events = cocurricularFetchEventsForManagement();
+} else {
+    $assignedClubIds = array_map(static fn($c) => (int) $c['id'], $assignedClubs);
+    $allEvents = cocurricularFetchEventsForManagement();
+    $events = array_values(array_filter($allEvents, static fn($e) => in_array((int) $e['club_id'], $assignedClubIds, true)));
+}
+
 $eventId = (int) ($_GET['event_id'] ?? 0);
 $search = trim((string) ($_GET['search'] ?? ''));
 $statusFilter = trim((string) ($_GET['status'] ?? ''));
 $selectedEvent = null;
 
 if ($eventId > 0) {
-    foreach ($events as $event) {
-        if ((int) $event['id'] === $eventId) {
-            $selectedEvent = $event;
-            break;
+    $requestedEvent = cocurricularGetEventById($eventId);
+    if ($requestedEvent) {
+        if (!$isOsaAdmin && !cocurricularIsFacultyAdviserOfClub($currentUserId, (int) $requestedEvent['club_id'])) {
+            http_response_code(403);
+            exit('Unauthorized: You are not authorized to view participants for this club event.');
         }
+        $selectedEvent = $requestedEvent;
     }
 }
 
@@ -73,57 +93,76 @@ $breadcrumbs = [
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 renderBreadcrumbs($breadcrumbs);
 ?>
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css?v=18" rel="stylesheet">
 
-<div class="d-flex justify-content-between align-items-center gap-3 mb-3 flex-wrap">
-    <div>
-        <h1 class="h4 mb-1">Event Participants</h1>
-        <p class="text-muted mb-0">Review student participation requests for Co-Curricular events.</p>
-    </div>
-</div>
+<div class="cc-page">
+<?php cocurricularRenderSubnav('overview'); ?>
 
-<section class="card mb-4">
-    <div class="card-body">
-        <form method="get" class="row g-3 align-items-end">
-            <div class="col-lg-7">
-                <label class="form-label" for="participantEvent">Event</label>
-                <select class="form-select" id="participantEvent" name="event_id" required>
-                    <option value="">Select an event</option>
-                    <?php foreach ($events as $event): ?>
-                        <option value="<?= (int) $event['id'] ?>"<?= $eventId === (int) $event['id'] ? ' selected' : '' ?>><?= htmlspecialchars($event['title']) ?> — <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?> (<?= htmlspecialchars($event['club_name']) ?>)</option>
-                    <?php endforeach; ?>
-                </select>
+<header class="cc-hero">
+    <div class="cc-hero-inner">
+        <div class="cc-hero-copy">
+            <div class="cc-hero-eyebrow">
+                <i class="fas fa-user-check"></i> Co-Curricular &middot; Participant Screening
             </div>
-            <div class="col-lg-3">
-                <label class="form-label" for="participantSearch">Search student</label>
-                <input class="form-control" id="participantSearch" name="search" type="search" value="<?= htmlspecialchars($search, ENT_QUOTES) ?>" placeholder="Name or student ID">
-            </div>
-            <div class="col-lg-2">
-                <label class="form-label" for="participantStatus">Status</label>
-                <select class="form-select" id="participantStatus" name="status">
-                    <option value="">All statuses</option>
-                    <?php foreach (['Pending', 'Approved', 'Rejected'] as $statusOption): ?><option value="<?= $statusOption ?>"<?= $statusFilter === $statusOption ? ' selected' : '' ?>><?= $statusOption ?></option><?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-lg-2 d-flex gap-2">
-                <button class="btn btn-primary flex-grow-1" type="submit"><i class="fas fa-search me-1"></i>Search</button>
-                <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-event-participants.php" aria-label="Reset filters" title="Reset filters"><i class="fas fa-undo"></i></a>
-            </div>
-        </form>
+            <h1 class="cc-hero-title">Event Participants</h1>
+            <p class="cc-hero-subtitle">Screen student participation requests for scheduled club events before opening attendance rosters.</p>
+        </div>
+        <div class="cc-hero-actions">
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="cc-btn-white">
+                <i class="fas fa-calendar-alt"></i> Manage Events
+            </a>
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/event-attendance.php" class="cc-btn-glass">
+                <i class="fas fa-clipboard-check"></i> Attendance Tracker
+            </a>
+        </div>
     </div>
+</header>
+
+<section class="cc-filter-bar">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-lg-5">
+            <label class="form-label" for="participantEvent">Event</label>
+            <select class="form-select" id="participantEvent" name="event_id" required>
+                <option value="">Select an event</option>
+                <?php foreach ($events as $event): ?>
+                    <option value="<?= (int) $event['id'] ?>"<?= $eventId === (int) $event['id'] ? ' selected' : '' ?>><?= htmlspecialchars($event['title']) ?> — <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?> (<?= htmlspecialchars($event['club_name']) ?>)</option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-lg-3">
+            <label class="form-label" for="participantSearch">Search Student</label>
+            <input class="form-control" id="participantSearch" name="search" type="search" value="<?= htmlspecialchars($search, ENT_QUOTES) ?>" placeholder="Name or student ID">
+        </div>
+        <div class="col-lg-2">
+            <label class="form-label" for="participantStatus">Status</label>
+            <select class="form-select" id="participantStatus" name="status">
+                <option value="">All statuses</option>
+                <?php foreach (['Pending', 'Approved', 'Rejected'] as $statusOption): ?><option value="<?= $statusOption ?>"<?= $statusFilter === $statusOption ? ' selected' : '' ?>><?= $statusOption ?></option><?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-lg-2 d-flex gap-2">
+            <button class="btn btn-primary btn-sm flex-grow-1" type="submit" style="min-height:38px;"><i class="fas fa-search me-1"></i>Search</button>
+            <a class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center" style="min-height:38px;" href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-event-participants.php" aria-label="Reset filters" title="Reset filters"><i class="fas fa-undo"></i></a>
+        </div>
+    </form>
 </section>
 
 <?php if (!$selectedEvent): ?>
-    <div class="club-empty-state"><i class="fas fa-calendar-alt"></i><p>Select an event to view participants.</p></div>
+    <div class="cc-empty">
+        <div class="cc-empty-icon"><i class="fas fa-calendar-alt"></i></div>
+        <h2 class="cc-empty-title">Select an Event to Review Participants</h2>
+        <p class="cc-empty-text mb-0">Choose an event from the dropdown above to inspect registered students and approve or reject participation requests.</p>
+    </div>
 <?php else: ?>
-    <section class="card mb-4">
-        <div class="card-body">
+    <section class="cc-card mb-4">
+        <div class="cc-card-body">
             <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                 <div>
-                    <span class="text-primary small text-uppercase fw-bold">Selected event</span>
-                    <h2 class="h4 mt-1 mb-2"><?= htmlspecialchars($selectedEvent['title']) ?></h2>
+                    <span class="cc-badge cc-badge-primary mb-2">Selected Event</span>
+                    <h2 class="h5 fw-bold mb-2" style="color:var(--cc-heading);"><?= htmlspecialchars($selectedEvent['title']) ?></h2>
                     <div class="text-muted small">
                         <span><?= htmlspecialchars($selectedEvent['club_name']) ?></span>
                         <span class="mx-1">&middot;</span>
@@ -133,25 +172,38 @@ renderBreadcrumbs($breadcrumbs);
                         <?php if (!empty($selectedEvent['venue'])): ?><span class="mx-1">&middot;</span><span><?= htmlspecialchars($selectedEvent['venue']) ?></span><?php endif; ?>
                     </div>
                 </div>
-                <div class="text-lg-end">
-                    <div class="display-6 fw-bold text-primary"><?= $participantCounts['Total'] ?></div>
-                    <div class="text-muted small">Total Requests</div>
-                    <div class="small mt-2"><span class="text-warning">Pending: <?= $participantCounts['Pending'] ?></span> <span class="text-success ms-2">Approved: <?= $participantCounts['Approved'] ?></span> <span class="text-danger ms-2">Rejected: <?= $participantCounts['Rejected'] ?></span></div>
+                <div class="cc-budget-summary-box text-lg-end">
+                    <div class="cc-meta-item-label">Total Requests</div>
+                    <div class="h3 fw-bold text-primary mb-1"><?= $participantCounts['Total'] ?></div>
+                    <div class="d-flex flex-wrap gap-1 justify-content-lg-end">
+                        <span class="cc-badge cc-badge-warning">Pending: <?= $participantCounts['Pending'] ?></span>
+                        <span class="cc-badge cc-badge-success">Approved: <?= $participantCounts['Approved'] ?></span>
+                        <span class="cc-badge cc-badge-danger">Rejected: <?= $participantCounts['Rejected'] ?></span>
+                    </div>
                 </div>
             </div>
         </div>
     </section>
 
-    <section class="card">
-        <div class="card-header"><h2 class="h5 mb-0">Registered Students</h2></div>
-        <div class="card-body">
+    <section class="cc-card">
+        <div class="cc-card-header">
+            <h2 class="cc-card-title"><i class="fas fa-users text-primary"></i> Registered Students</h2>
+            <span class="cc-badge cc-badge-primary"><?= count($participants) ?> participant<?= count($participants) === 1 ? '' : 's' ?></span>
+        </div>
+        <div class="cc-card-body p-0">
             <?php if (empty($participants)): ?>
-                <div class="alert alert-info mb-0"><?= $search !== '' ? 'No participants match your search.' : 'No students have expressed interest in this event yet.' ?></div>
+                <div class="p-4">
+                    <div class="cc-empty border-0">
+                        <div class="cc-empty-icon"><i class="fas fa-users-slash"></i></div>
+                        <h3 class="cc-empty-title">No Participants Found</h3>
+                        <p class="cc-empty-text mb-0"><?= $search !== '' ? 'No participants match your search.' : 'No students have expressed interest in this event yet.' ?></p>
+                    </div>
+                </div>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                    <table class="cc-table" data-cc-paginate="1" data-cc-page-size="12">
                         <thead>
-                            <tr><th>Student ID</th><th>Student Name</th><th>Requested</th><th>Status</th><th>Action</th></tr>
+                            <tr><th>Student ID</th><th>Student Name</th><th>Requested</th><th>Status</th><th class="text-end">Actions</th></tr>
                         </thead>
                         <tbody>
                             <?php foreach ($participants as $participant): ?>
@@ -160,7 +212,25 @@ renderBreadcrumbs($breadcrumbs);
                                     <td><?= htmlspecialchars($participant['full_name']) ?></td>
                                     <td><?= htmlspecialchars(date('M j, Y h:i A', strtotime((string) $participant['registered_at']))) ?></td>
                                     <td><span class="badge rounded-pill status-<?= strtolower((string) $participant['status']) ?>"><?= htmlspecialchars($participant['status']) ?></span></td>
-                                    <td><?php if ($participant['status'] === 'Pending'): ?><button type="button" class="btn btn-sm btn-outline-primary" data-review-participant='<?= htmlspecialchars(json_encode($participant, JSON_THROW_ON_ERROR), ENT_QUOTES) ?>'>Review</button><?php else: ?><button type="button" class="btn btn-sm btn-outline-secondary" data-view-participant='<?= htmlspecialchars(json_encode($participant, JSON_THROW_ON_ERROR), ENT_QUOTES) ?>'>View</button><?php endif; ?></td>
+                                    <td class="text-end">
+                                        <div class="cocurricular-table-actions justify-content-end">
+                                            <?php if ($participant['status'] === 'Pending'): ?>
+                                                <button type="button" class="btn btn-outline-primary cocurricular-icon-btn"
+                                                        data-review-participant='<?= htmlspecialchars(json_encode($participant, JSON_THROW_ON_ERROR), ENT_QUOTES) ?>'
+                                                        aria-label="Review Participation Request for <?= htmlspecialchars($participant['full_name']) ?>"
+                                                        title="Review Participation Request">
+                                                    <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+                                                </button>
+                                            <?php else: ?>
+                                                <button type="button" class="btn btn-outline-secondary cocurricular-icon-btn"
+                                                        data-view-participant='<?= htmlspecialchars(json_encode($participant, JSON_THROW_ON_ERROR), ENT_QUOTES) ?>'
+                                                        aria-label="View Participation Request for <?= htmlspecialchars($participant['full_name']) ?>"
+                                                        title="View Participation Request">
+                                                    <i class="fas fa-eye" aria-hidden="true"></i>
+                                                </button>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -236,9 +306,9 @@ renderBreadcrumbs($breadcrumbs);
         window.setTimeout(function () { bootstrap.Modal.getOrCreateInstance(feedbackModal).hide(); }, 2200);
     }
     function review(action, note) {
-        const body = new URLSearchParams({ action: action, participant_id: String(selectedParticipant.id) });
+        const body = new URLSearchParams({ action: action, participant_id: String(selectedParticipant.id), csrf_token: '<?= e(csrfToken()) ?>' });
         if (note) body.set('rejection_note', note);
-        fetch(window.location.href, { method: 'POST', credentials: 'same-origin', headers: {'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}, body: body })
+        fetch(window.location.href, { method: 'POST', credentials: 'same-origin', headers: {'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': '<?= e(csrfToken()) ?>'}, body: body })
             .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.message || 'Unable to update request.'); return data; }); })
             .then(function (data) {
                 bootstrap.Modal.getOrCreateInstance(reviewModal).hide();
@@ -280,4 +350,6 @@ renderBreadcrumbs($breadcrumbs);
 })();
 </script>
 
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

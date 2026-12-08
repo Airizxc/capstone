@@ -78,7 +78,7 @@ if ($selectedClubId > 0) {
                 <div>
                     <h4 class="alert-heading mb-1">Access Denied</h4>
                     <p class="mb-1">You are not authorized to view or manage this student organization.</p>
-                    <small class="text-muted">Faculty Advisers may only access the specific club assigned to their account by the Office of Student Affairs.</small>
+                    <small class="text-muted">Faculty Advisers may only access the specific club assigned to their account by the Administrator.</small>
                 </div>
             </div>
         </div>
@@ -100,6 +100,9 @@ $noticeType = 'success';
 if (isset($_GET['reviewed'])) {
     $notice = 'Membership application has been processed successfully.';
     $noticeType = 'success';
+} elseif (!empty($_GET['error'])) {
+    $notice = htmlspecialchars((string) $_GET['error']);
+    $noticeType = 'danger';
 }
 
 // Handle AJAX fetch for event participants
@@ -210,7 +213,7 @@ if ($hasAssignedClub && $activeClub && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Active Tab navigation
 $activeTab = (string) ($_GET['tab'] ?? 'overview');
-if (!in_array($activeTab, ['overview', 'members', 'events', 'announcements'], true)) {
+if (!in_array($activeTab, ['overview', 'members', 'events', 'announcements', 'attendance'], true)) {
     $activeTab = 'overview';
 }
 
@@ -258,14 +261,17 @@ if (isset($_GET['theme']) && in_array($_GET['theme'], ['light', 'dark'], true)) 
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 ?>
-<link href="<?= BASE_URL ?>/assets/vendor/fontawesome/css/all.min.css" rel="stylesheet">
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css?v=<?= file_exists(__DIR__ . '/../assets/css/cocurricular.css') ? filemtime(__DIR__ . '/../assets/css/cocurricular.css') : '4' ?>" rel="stylesheet">
 
 <?php renderBreadcrumbs($breadcrumbs); ?>
 
+<div class="cc-page">
+<?php cocurricularRenderSubnav('faculty-adviser'); ?>
+
 <?php if ($notice !== ''): ?>
-    <div class="alert alert-<?= htmlspecialchars($noticeType) ?> alert-dismissible fade show mb-4" role="alert">
+    <div class="alert alert-<?= htmlspecialchars($noticeType) ?> alert-dismissible fade show cc-alert mb-4" role="alert">
         <i class="fas fa-<?= $noticeType === 'success' ? 'check-circle' : 'exclamation-circle' ?> me-2"></i>
         <?= htmlspecialchars($notice) ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -274,31 +280,27 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
 
 <?php if (!$hasAssignedClub || !$activeClub): ?>
     <!-- CASE 2: FACULTY HAS NO ASSIGNED CLUB -->
-    <div class="card cocurricular-card border-0 shadow-sm mb-4">
-        <div class="card-body p-4 p-md-5 text-center">
-            <div class="mb-3">
-                <span class="d-inline-flex align-items-center justify-content-center bg-light text-muted rounded-circle" style="width: 72px; height: 72px; font-size: 2rem;">
-                    <i class="fas fa-user-shield"></i>
-                </span>
-            </div>
-            <h3 class="fw-bold mb-2">No Co-Curricular Club Assigned</h3>
+    <div class="cc-card mb-4">
+        <div class="cc-card-body p-4 p-md-5 text-center">
+            <div class="cc-empty-icon mb-3"><i class="fas fa-user-shield"></i></div>
+            <h3 class="fw-bold mb-2" style="color:var(--cc-heading);">No Co-Curricular Club Assigned</h3>
             <p class="text-muted mx-auto mb-4" style="max-width: 620px;">
-                You are currently not assigned as an official Faculty Adviser to any student club or organization. Club adviser appointments are verified and recorded by the <strong>Office of Student Affairs (OSA)</strong>.
+                You are currently not assigned as an official Faculty Adviser to any student club or organization. Club adviser appointments are verified and recorded by the <strong>Co-Curricular Administrator</strong>.
             </p>
 
-            <div class="card bg-light border-0 mx-auto text-start p-3 mb-4" style="max-width: 580px;">
-                <div class="small fw-semibold text-uppercase text-muted mb-2">
+            <div class="cc-meta-item mx-auto text-start p-3 mb-4" style="max-width: 580px;">
+                <div class="cc-meta-item-label mb-2">
                     <i class="fas fa-info-circle text-primary me-1"></i> How Faculty Advising Works
                 </div>
                 <ul class="small text-muted mb-0 ps-3">
-                    <li class="mb-1">Student clubs and organizations are assigned verified faculty advisers by the OSA Administrator.</li>
+                    <li class="mb-1">Student clubs and organizations are assigned verified faculty advisers by the Administrator.</li>
                     <li class="mb-1">Once assigned, your assigned organization’s member roster, activities, events, and announcements will automatically appear here in your Faculty Portal.</li>
-                    <li>If you have been appointed to advise a club, please contact the Office of Student Affairs to update your assignment.</li>
+                    <li>If you have been appointed to advise a club, please contact the Administrator to update your assignment.</li>
                 </ul>
             </div>
 
             <div>
-                <a href="<?= BASE_URL ?>/modules/faculty/index.php" class="btn btn-primary px-4">
+                <a href="<?= BASE_URL ?>/modules/faculty/index.php" class="btn btn-primary btn-sm px-4">
                     <i class="fas fa-arrow-left me-1"></i> Return to Faculty Portal
                 </a>
             </div>
@@ -308,58 +310,66 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
 <?php else: ?>
     <!-- CASE 1: FACULTY HAS AN ASSIGNED CLUB -->
 
-    <!-- Club Workspace Context Card -->
-    <div class="card cocurricular-card faculty-club-context-card border-0 shadow-sm mb-4">
-        <div class="card-body p-3 px-md-4 py-md-3">
-            <div class="faculty-club-info">
-                <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
-                    <span class="badge bg-primary text-white"><i class="fas fa-user-tie me-1"></i>Faculty Adviser</span>
-                    <span class="badge bg-success-subtle text-success border border-success-subtle"><?= htmlspecialchars((string) $activeClub['category']) ?></span>
-                    <span class="badge bg-success text-white"><?= htmlspecialchars((string) $activeClub['status']) ?></span>
+    <!-- Unified Academic Hero Context -->
+    <header class="cc-hero">
+        <div class="cc-hero-inner">
+            <div class="cc-hero-copy">
+                <div class="cc-hero-eyebrow">
+                    <i class="fas fa-user-tie"></i> Faculty Adviser Workspace &middot; <?= htmlspecialchars((string) $activeClub['category']) ?>
                 </div>
-                <h2 class="h5 fw-bold text-dark mb-1"><?= htmlspecialchars((string) $activeClub['club_name']) ?></h2>
-                <p class="text-muted small mb-0">
-                    <i class="fas fa-phone-alt me-1 text-muted"></i> <?= htmlspecialchars((string) ($activeClub['contact_phone'] ?: 'N/A')) ?>
-                    <span class="mx-2 text-muted">·</span>
-                    <i class="fas fa-envelope me-1 text-muted"></i> <?= htmlspecialchars((string) ($activeClub['adviser_email'] ?: 'No email on record')) ?>
+                <h1 class="cc-hero-title"><?= htmlspecialchars((string) $activeClub['club_name']) ?></h1>
+                <p class="cc-hero-subtitle">
+                    <i class="fas fa-phone-alt me-1"></i> <?= htmlspecialchars((string) ($activeClub['contact_phone'] ?: 'N/A')) ?>
+                    <span class="mx-2">&middot;</span>
+                    <i class="fas fa-envelope me-1"></i> <?= htmlspecialchars((string) ($activeClub['adviser_email'] ?: 'No email on record')) ?>
+                    <span class="mx-2">&middot;</span>
+                    Status: <strong><?= htmlspecialchars((string) $activeClub['status']) ?></strong>
                 </p>
             </div>
+            <div class="cc-hero-actions">
+                <a href="<?= BASE_URL ?>/modules/cocurricular/pages/event-attendance.php?club_id=<?= (int) $activeClub['id'] ?>" class="cc-btn-gold">
+                    <i class="fas fa-clipboard-check"></i> Attendance Tracker
+                </a>
+                <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-officer-elections.php?club_id=<?= (int) $activeClub['id'] ?>" class="cc-btn-glass">
+                    <i class="fas fa-vote-yea"></i> Elections
+                </a>
+            </div>
         </div>
-    </div>
+    </header>
 
     <!-- Statistics Cards -->
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-md-3">
-            <div class="card cocurricular-card border-0 shadow-sm h-100 faculty-stat-card">
-                <div class="card-body p-3">
-                    <div class="text-muted small mb-2">Approved Members</div>
-                    <div class="h3 fw-bold text-dark mb-0"><?= count($approvedMembers) ?></div>
-                </div>
+    <div class="cc-kpi-grid">
+        <div class="cc-kpi-card tone-primary">
+            <div class="cc-kpi-body">
+                <div class="cc-kpi-label">Approved Members</div>
+                <div class="cc-kpi-value"><?= count($approvedMembers) ?></div>
+                <div class="cc-kpi-sub">Active club roster</div>
             </div>
+            <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-users"></i></div>
         </div>
-        <div class="col-6 col-md-3">
-            <div class="card cocurricular-card border-0 shadow-sm h-100 faculty-stat-card">
-                <div class="card-body p-3">
-                    <div class="text-muted small mb-2">Pending Applicants</div>
-                    <div class="h3 fw-bold text-dark mb-0"><?= count($pendingApplications) ?></div>
-                </div>
+        <div class="cc-kpi-card tone-warning">
+            <div class="cc-kpi-body">
+                <div class="cc-kpi-label">Pending Applicants</div>
+                <div class="cc-kpi-value"><?= count($pendingApplications) ?></div>
+                <div class="cc-kpi-sub">Awaiting review</div>
             </div>
+            <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-user-clock"></i></div>
         </div>
-        <div class="col-6 col-md-3">
-            <div class="card cocurricular-card border-0 shadow-sm h-100 faculty-stat-card">
-                <div class="card-body p-3">
-                    <div class="text-muted small mb-2">Scheduled Events</div>
-                    <div class="h3 fw-bold text-dark mb-0"><?= count($clubEvents) ?></div>
-                </div>
+        <div class="cc-kpi-card tone-success">
+            <div class="cc-kpi-body">
+                <div class="cc-kpi-label">Scheduled Events</div>
+                <div class="cc-kpi-value"><?= count($clubEvents) ?></div>
+                <div class="cc-kpi-sub">Club activities</div>
             </div>
+            <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-calendar-alt"></i></div>
         </div>
-        <div class="col-6 col-md-3">
-            <div class="card cocurricular-card border-0 shadow-sm h-100 faculty-stat-card">
-                <div class="card-body p-3">
-                    <div class="text-muted small mb-2">Announcements</div>
-                    <div class="h3 fw-bold text-dark mb-0"><?= count($clubAnnouncements) ?></div>
-                </div>
+        <div class="cc-kpi-card tone-info">
+            <div class="cc-kpi-body">
+                <div class="cc-kpi-label">Announcements</div>
+                <div class="cc-kpi-value"><?= count($clubAnnouncements) ?></div>
+                <div class="cc-kpi-sub">Posted bulletins</div>
             </div>
+            <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-bullhorn"></i></div>
         </div>
     </div>
 
@@ -390,6 +400,48 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                href="?club_id=<?= (int) $activeClub['id'] ?>&tab=announcements">
                 <i class="fas fa-bullhorn me-1"></i> Announcements
                 <span class="badge ms-1"><?= count($clubAnnouncements) ?></span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link <?= $activeTab === 'attendance' ? 'active' : '' ?>"
+               href="?club_id=<?= (int) $activeClub['id'] ?>&tab=attendance">
+                <i class="fas fa-clipboard-check me-1"></i> Attendance
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/club-officer-elections.php?club_id=<?= (int) $activeClub['id'] ?>">
+                <i class="fas fa-vote-yea me-1"></i> Officer Elections
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/event-activity-logs.php?club_id=<?= (int) $activeClub['id'] ?>">
+                <i class="fas fa-clipboard-list me-1"></i> Activity Logs
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/club-achievement-records.php?club_id=<?= (int) $activeClub['id'] ?>">
+                <i class="fas fa-trophy me-1"></i> Achievements
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/budget-requests.php?club_id=<?= (int) $activeClub['id'] ?>">
+                <i class="fas fa-file-invoice-dollar me-1"></i> Budget
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/inter-school-communication.php">
+                <i class="fas fa-comments me-1"></i> Inter-club
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               href="<?= BASE_URL ?>/modules/cocurricular/pages/volunteer-hour-tracking.php?club_id=<?= (int) $activeClub['id'] ?>">
+                <i class="fas fa-hands-helping me-1"></i> Volunteer Hours
             </a>
         </li>
     </ul>
@@ -574,7 +626,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             <div class="card-body p-0">
                 <div class="p-3 bg-light-subtle border-bottom small text-muted">
                     <i class="fas fa-info-circle text-primary me-1"></i>
-                    Manage event attendance, view participant check-ins, and generate attendance codes or QR passes for your club's scheduled activities below.
+                    Manage event attendance, view participant check-ins, and share the student attendance confirmation link for your club's scheduled activities below.
                 </div>
 
                 <?php if (empty($clubEvents)): ?>
@@ -653,6 +705,38 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                         </td>
                                         <td class="text-end event-actions-cell">
                                             <div class="event-actions">
+                                                <?php
+                                                $dateFormatted = !empty($event['event_date']) ? date('M j, Y', strtotime((string) $event['event_date'])) : '';
+                                                $timeFormatted = (!empty($event['start_time']) ? date('g:i A', strtotime((string) $event['start_time'])) : '') .
+                                                    (!empty($event['end_time']) ? ' – ' . date('g:i A', strtotime((string) $event['end_time'])) : '');
+                                                $isPublished = (strcasecmp($rawStatus, 'Published') === 0);
+                                                $isDraft = (strcasecmp($rawStatus, 'Draft') === 0);
+                                                $isCancelled = (strcasecmp($rawStatus, 'Cancelled') === 0 || strcasecmp($rawStatus, 'Canceled') === 0);
+                                                $isCompleted = (strcasecmp($rawStatus, 'Completed') === 0);
+                                                $canTrackAttendance = ($isPublished || $isCompleted);
+                                                $attendanceUrl = BASE_URL . '/modules/cocurricular/pages/event-attendance.php?club_id=' . (int) $activeClub['id'] . '&event_id=' . (int) $event['id'];
+                                                ?>
+                                                <!-- View Event -->
+                                                <button type="button" class="btn btn-outline-secondary event-action-btn js-adviser-view-event"
+                                                        data-event-id="<?= (int) $event['id'] ?>"
+                                                        data-title="<?= htmlspecialchars((string) $event['title'], ENT_QUOTES) ?>"
+                                                        data-event-type="<?= htmlspecialchars((string) ($event['event_type'] ?? 'Event'), ENT_QUOTES) ?>"
+                                                        data-event-date="<?= htmlspecialchars($dateFormatted, ENT_QUOTES) ?>"
+                                                        data-event-time="<?= htmlspecialchars($timeFormatted, ENT_QUOTES) ?>"
+                                                        data-venue="<?= htmlspecialchars((string) ($event['venue'] ?: 'Campus'), ENT_QUOTES) ?>"
+                                                        data-description="<?= htmlspecialchars((string) ($event['description'] ?? ''), ENT_QUOTES) ?>"
+                                                        data-status="<?= htmlspecialchars((string) $statusLabel, ENT_QUOTES) ?>"
+                                                        data-status-class="<?= htmlspecialchars((string) $statusClass, ENT_QUOTES) ?>"
+                                                        data-participants="<?= (int) $event['participant_count'] ?>"
+                                                        data-attendance-url="<?= htmlspecialchars($attendanceUrl, ENT_QUOTES) ?>"
+                                                        data-can-attendance="<?= $canTrackAttendance ? '1' : '0' ?>"
+                                                        data-bs-toggle="modal" data-bs-target="#viewEventModal"
+                                                        aria-label="View Event Details"
+                                                        title="View Event Details">
+                                                    <i class="fas fa-eye" aria-hidden="true"></i>
+                                                </button>
+
+                                                <!-- Participants -->
                                                 <button type="button" class="btn btn-outline-info event-action-btn event-action-participants js-adviser-view-participants"
                                                         data-event-id="<?= (int) $event['id'] ?>"
                                                         data-event-title="<?= htmlspecialchars((string) $event['title'], ENT_QUOTES) ?>"
@@ -661,6 +745,18 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                                         title="View Participants">
                                                     <i class="fas fa-users" aria-hidden="true"></i>
                                                 </button>
+
+                                                <!-- Attendance -->
+                                                <?php if ($canTrackAttendance): ?>
+                                                    <a href="<?= htmlspecialchars($attendanceUrl, ENT_QUOTES) ?>"
+                                                       class="btn btn-outline-primary event-action-btn event-action-attendance"
+                                                       aria-label="Manage Attendance"
+                                                       title="Manage Attendance">
+                                                        <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+                                                    </a>
+                                                <?php endif; ?>
+
+                                                <!-- Edit Event Details -->
                                                 <button type="button" class="btn btn-outline-secondary event-action-btn event-action-edit js-adviser-edit-event"
                                                         data-event-id="<?= (int) $event['id'] ?>"
                                                         data-title="<?= htmlspecialchars((string) $event['title'], ENT_QUOTES) ?>"
@@ -677,11 +773,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                                     <i class="fas fa-edit" aria-hidden="true"></i>
                                                 </button>
 
-                                                <?php
-                                                $dateFormatted = !empty($event['event_date']) ? date('M j, Y', strtotime((string) $event['event_date'])) : '';
-                                                $timeFormatted = (!empty($event['start_time']) ? date('g:i A', strtotime((string) $event['start_time'])) : '') .
-                                                    (!empty($event['end_time']) ? ' – ' . date('g:i A', strtotime((string) $event['end_time'])) : '');
-                                                ?>
+                                                <!-- Generate Announcement with AI -->
                                                 <button type="button" class="btn btn-outline-primary event-action-btn event-action-ai js-adviser-generate-event-announcement"
                                                         data-event-id="<?= (int) $event['id'] ?>"
                                                         data-event-title="<?= htmlspecialchars((string) $event['title'], ENT_QUOTES) ?>"
@@ -694,20 +786,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                                     <i class="fas fa-magic" aria-hidden="true"></i>
                                                 </button>
 
-                                                <?php
-                                                $isPublished = (strcasecmp($rawStatus, 'Published') === 0);
-                                                $isDraft = (strcasecmp($rawStatus, 'Draft') === 0);
-                                                $isCancelled = (strcasecmp($rawStatus, 'Cancelled') === 0 || strcasecmp($rawStatus, 'Canceled') === 0);
-                                                $isCompleted = (strcasecmp($rawStatus, 'Completed') === 0);
-                                                ?>
-                                                <?php if ($isPublished): ?>
-                                                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/attendance-tracker.php?club_id=<?= (int) $activeClub['id'] ?>&event_id=<?= (int) $event['id'] ?>"
-                                                       class="btn btn-outline-primary event-action-btn event-action-attendance"
-                                                       aria-label="Manage Attendance"
-                                                       title="Manage Attendance">
-                                                        <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                                                    </a>
-                                                <?php elseif ($isDraft): ?>
+                                                <?php if ($isDraft): ?>
                                                     <form method="POST" action="?club_id=<?= (int) $activeClub['id'] ?>&tab=events" class="event-action-form event-action-publish-form" onsubmit="return confirm('Publish this event now?');">
                                                         <?= csrfField() ?>
                                                         <input type="hidden" name="action" value="set_event_status">
@@ -777,6 +856,104 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                 <p class="text-muted small mb-0"><?= nl2br(htmlspecialchars((string) $announcement['content'])) ?></p>
                             </div>
                         <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+    <!-- TAB 5: ATTENDANCE -->
+    <?php elseif ($activeTab === 'attendance'): ?>
+        <?php
+        $attendanceEligibleEvents = array_values(array_filter($clubEvents, function($ev) {
+            $st = (string) ($ev['status'] ?? '');
+            return in_array($st, ['Published', 'Completed'], true);
+        }));
+        ?>
+        <div class="card cocurricular-card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <h5 class="card-title mb-0 fw-bold">Event Attendance</h5>
+                    <small class="text-muted">Manage attendance for activities and events of <?= htmlspecialchars((string) $activeClub['club_name']) ?>.</small>
+                </div>
+                <span class="badge bg-primary text-white px-3 py-2 rounded-pill"><?= count($attendanceEligibleEvents) ?> Eligible Event<?= count($attendanceEligibleEvents) === 1 ? '' : 's' ?></span>
+            </div>
+            <div class="card-body p-0">
+                <div class="p-3 bg-light-subtle border-bottom small text-muted">
+                    <i class="fas fa-info-circle text-primary me-1"></i>
+                    Select an activity or event to view registered participants, manage attendance responses, share the confirmation link, and finalize records.
+                </div>
+
+                <?php if (empty($attendanceEligibleEvents)): ?>
+                    <div class="p-4 text-center text-muted">
+                        <i class="fas fa-clipboard-list fs-3 d-block mb-2 text-secondary"></i>
+                        No published or completed events currently available for attendance tracking.
+                        <div class="mt-2">
+                            <a href="?club_id=<?= (int) $activeClub['id'] ?>&tab=events" class="btn btn-outline-primary btn-sm">
+                                <i class="fas fa-calendar-alt me-1"></i> View Activities & Events
+                            </a>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Event Name</th>
+                                    <th>Date & Time</th>
+                                    <th>Venue</th>
+                                    <th>Registered Participants</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($attendanceEligibleEvents as $ev): ?>
+                                    <?php
+                                    $evDate = !empty($ev['event_date']) ? date('M j, Y', strtotime((string) $ev['event_date'])) : '';
+                                    $evTime = (!empty($ev['start_time']) ? date('g:i A', strtotime((string) $ev['start_time'])) : '') .
+                                        (!empty($ev['end_time']) ? ' – ' . date('g:i A', strtotime((string) $ev['end_time'])) : '');
+                                    $evRawStatus = trim((string) ($ev['status'] ?? ''));
+                                    $evStatusClass = (strcasecmp($evRawStatus, 'Completed') === 0) ? 'event-status-completed' : 'event-status-published';
+                                    $evAttendanceUrl = BASE_URL . '/modules/cocurricular/pages/event-attendance.php?club_id=' . (int) $activeClub['id'] . '&event_id=' . (int) $ev['id'];
+                                    ?>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-bold text-dark"><?= htmlspecialchars((string) $ev['title']) ?></div>
+                                            <span class="text-muted small"><?= htmlspecialchars((string) ($ev['event_type'] ?? 'Event')) ?></span>
+                                        </td>
+                                        <td>
+                                            <div><?= htmlspecialchars($evDate) ?></div>
+                                            <div class="text-muted small"><?= htmlspecialchars($evTime) ?></div>
+                                        </td>
+                                        <td><?= htmlspecialchars((string) ($ev['venue'] ?: 'Campus')) ?></td>
+                                        <td>
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle">
+                                                <i class="fas fa-user-check me-1"></i><?= (int) ($ev['participant_count'] ?? 0) ?> registered
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="event-status-badge <?= htmlspecialchars($evStatusClass) ?>"><?= htmlspecialchars($evRawStatus) ?></span>
+                                        </td>
+                                        <td class="text-end">
+                                            <div class="d-inline-flex align-items-center gap-1">
+                                                <button type="button" class="btn btn-outline-info btn-sm js-adviser-view-participants"
+                                                        data-event-id="<?= (int) $ev['id'] ?>"
+                                                        data-event-title="<?= htmlspecialchars((string) $ev['title'], ENT_QUOTES) ?>"
+                                                        data-bs-toggle="modal" data-bs-target="#eventParticipantsModal"
+                                                        title="View Participants">
+                                                    <i class="fas fa-users me-1"></i> Participants
+                                                </button>
+                                                <a href="<?= htmlspecialchars($evAttendanceUrl, ENT_QUOTES) ?>"
+                                                   class="btn btn-primary btn-sm"
+                                                   title="Manage Attendance">
+                                                    <i class="fas fa-clipboard-check me-1"></i> Manage Attendance
+                                                </a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
                     </div>
                 <?php endif; ?>
             </div>
@@ -1115,8 +1292,8 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                 <textarea class="form-control form-control-sm" id="aiDraftMessage" rows="5"></textarea>
                             </div>
 
-                            <div class="d-flex justify-content-between align-items-center text-muted small mb-2">
-                                <span id="aiDraftModelBadge"><i class="fas fa-magic me-1"></i> Gemini</span>
+                            <div class="d-flex justify-content-end align-items-center text-muted small mb-2">
+                                <span id="aiDraftModelBadge" class="d-none"></span>
                                 <span id="aiDraftTimeBadge"></span>
                             </div>
 
@@ -1273,6 +1450,66 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         </div>
     </div>
 
+    <!-- Modal: View Event Details -->
+    <div class="modal fade cocurricular-modal" id="viewEventModal" tabindex="-1" aria-labelledby="viewEventModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title" id="viewEventModalLabel">Event Details</h5>
+                        <p class="small text-muted mb-0"><?= htmlspecialchars((string) ($activeClub['club_name'] ?? 'Club Event')) ?></p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                        <h5 class="fw-bold text-dark mb-0" id="viewEventTitle">—</h5>
+                        <span id="viewEventStatusBadge" class="event-status-badge">—</span>
+                    </div>
+                    <div class="p-3 bg-light rounded-3 mb-3 small">
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                <span class="text-muted d-block">Type</span>
+                                <strong id="viewEventType" class="text-dark">—</strong>
+                            </div>
+                            <div class="col-sm-6">
+                                <span class="text-muted d-block">Venue</span>
+                                <strong id="viewEventVenue" class="text-dark">—</strong>
+                            </div>
+                            <div class="col-sm-6">
+                                <span class="text-muted d-block">Date</span>
+                                <strong id="viewEventDate" class="text-dark">—</strong>
+                            </div>
+                            <div class="col-sm-6">
+                                <span class="text-muted d-block">Time</span>
+                                <strong id="viewEventTime" class="text-dark">—</strong>
+                            </div>
+                            <div class="col-sm-12 pt-1 border-top mt-2">
+                                <span class="text-muted d-block">Approved / Registered Participants</span>
+                                <span id="viewEventParticipantsCount" class="badge bg-info-subtle text-info border border-info-subtle mt-1">—</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label fw-semibold small text-muted mb-1">Description</label>
+                        <div id="viewEventDescription" class="p-3 border rounded small bg-white text-muted" style="min-height: 70px; white-space: pre-wrap;">—</div>
+                    </div>
+                </div>
+                <div class="modal-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-info btn-sm" id="viewEventOpenParticipantsBtn">
+                            <i class="fas fa-users me-1"></i> Participants
+                        </button>
+                        <a href="#" class="btn btn-primary btn-sm" id="viewEventOpenAttendanceBtn">
+                            <i class="fas fa-clipboard-check me-1"></i> Attendance
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: View & Review Event Participants -->
     <div class="modal fade cocurricular-modal" id="eventParticipantsModal" tabindex="-1" aria-labelledby="eventParticipantsModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -1389,6 +1626,76 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                 if (reasonInput) reasonInput.value = '';
             });
         });
+
+        // ==========================================
+        // View Event Modal Handler
+        // ==========================================
+        var viewEventModalEl = document.getElementById('viewEventModal');
+        var viewEventTitle = document.getElementById('viewEventTitle');
+        var viewEventStatusBadge = document.getElementById('viewEventStatusBadge');
+        var viewEventType = document.getElementById('viewEventType');
+        var viewEventVenue = document.getElementById('viewEventVenue');
+        var viewEventDate = document.getElementById('viewEventDate');
+        var viewEventTime = document.getElementById('viewEventTime');
+        var viewEventParticipantsCount = document.getElementById('viewEventParticipantsCount');
+        var viewEventDescription = document.getElementById('viewEventDescription');
+        var viewEventOpenAttendanceBtn = document.getElementById('viewEventOpenAttendanceBtn');
+        var viewEventOpenParticipantsBtn = document.getElementById('viewEventOpenParticipantsBtn');
+        var currentViewEventId = 0;
+
+        document.querySelectorAll('.js-adviser-view-event').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                currentViewEventId = parseInt(btn.getAttribute('data-event-id'), 10) || 0;
+                var title = btn.getAttribute('data-title') || '—';
+                var eventType = btn.getAttribute('data-event-type') || 'Event';
+                var eventDate = btn.getAttribute('data-event-date') || '—';
+                var eventTime = btn.getAttribute('data-event-time') || '—';
+                var venue = btn.getAttribute('data-venue') || 'Campus';
+                var desc = btn.getAttribute('data-description') || 'No description provided for this event.';
+                var status = btn.getAttribute('data-status') || '—';
+                var statusClass = btn.getAttribute('data-status-class') || '';
+                var participants = btn.getAttribute('data-participants') || '0';
+                var attendanceUrl = btn.getAttribute('data-attendance-url') || '#';
+                var canAttendance = btn.getAttribute('data-can-attendance') === '1';
+
+                if (viewEventTitle) viewEventTitle.textContent = title;
+                if (viewEventType) viewEventType.textContent = eventType;
+                if (viewEventDate) viewEventDate.textContent = eventDate;
+                if (viewEventTime) viewEventTime.textContent = eventTime;
+                if (viewEventVenue) viewEventVenue.textContent = venue;
+                if (viewEventDescription) viewEventDescription.textContent = desc;
+                if (viewEventParticipantsCount) viewEventParticipantsCount.textContent = participants + ' registered';
+
+                if (viewEventStatusBadge) {
+                    viewEventStatusBadge.textContent = status;
+                    viewEventStatusBadge.className = 'event-status-badge ' + statusClass;
+                }
+
+                if (viewEventOpenAttendanceBtn) {
+                    if (canAttendance) {
+                        viewEventOpenAttendanceBtn.classList.remove('d-none');
+                        viewEventOpenAttendanceBtn.setAttribute('href', attendanceUrl);
+                    } else {
+                        viewEventOpenAttendanceBtn.classList.add('d-none');
+                    }
+                }
+            });
+        });
+
+        if (viewEventOpenParticipantsBtn) {
+            viewEventOpenParticipantsBtn.addEventListener('click', function () {
+                if (viewEventModalEl && typeof bootstrap !== 'undefined') {
+                    var vModal = bootstrap.Modal.getInstance(viewEventModalEl);
+                    if (vModal) vModal.hide();
+                }
+                if (currentViewEventId > 0) {
+                    var partTrigger = document.querySelector('.js-adviser-view-participants[data-event-id="' + currentViewEventId + '"]');
+                    if (partTrigger) {
+                        partTrigger.click();
+                    }
+                }
+            });
+        }
 
         // Handle Edit Event Modal prefill
         document.querySelectorAll('.js-adviser-edit-event').forEach(function (btn) {
@@ -1681,12 +1988,24 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             });
         }
 
+        var aiRegenCounter = 0;
+
         function executeAiGeneration(btn, icon, textSpan, isRegen) {
             var topic = aiTopicInput ? aiTopicInput.value.trim() : '';
             var details = aiDetailsInput ? aiDetailsInput.value.trim() : '';
             var targetAlert = isRegen ? aiDraftAlert : aiPromptAlert;
 
             if (targetAlert) targetAlert.classList.add('d-none');
+
+            if (isRegen) {
+                if (!topic && aiDraftTitleInput && aiDraftTitleInput.value.trim()) {
+                    topic = aiDraftTitleInput.value.trim();
+                }
+                if (!details && aiDraftMessageInput && aiDraftMessageInput.value.trim()) {
+                    details = aiDraftMessageInput.value.trim();
+                }
+                aiRegenCounter++;
+            }
 
             if (!topic && !details && (!aiRelatedEvent || !aiRelatedEvent.value)) {
                 if (targetAlert) {
@@ -1705,10 +2024,14 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             var payload = {
                 club_id: <?= (int) ($activeClub['id'] ?? 0) ?>,
                 event_id: selectedEventId,
+                title: (isRegen && aiDraftTitleInput) ? aiDraftTitleInput.value.trim() : '',
                 topic: topic,
                 details: details,
                 audience: aiAudienceInput ? aiAudienceInput.value.trim() : '',
                 additional_instructions: 'Tone: ' + (aiToneInput ? aiToneInput.value.trim() : 'Professional'),
+                is_regenerate: isRegen ? 1 : 0,
+                variation: isRegen ? aiRegenCounter : 0,
+                variation_seed: Date.now(),
                 csrf_token: '<?= htmlspecialchars(function_exists('csrfToken') ? csrfToken() : '', ENT_QUOTES) ?>'
             };
 
@@ -1749,41 +2072,26 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                     throw new Error(data.error || data.message || 'Unable to generate announcement draft.');
                 }
 
-                if (aiDraftTitleInput) aiDraftTitleInput.value = draft.title || '';
-                if (aiDraftMessageInput) aiDraftMessageInput.value = draft.content || '';
+                if (aiDraftTitleInput) {
+                    aiDraftTitleInput.value = draft.title || '';
+                    aiDraftTitleInput.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                if (aiDraftMessageInput) {
+                    aiDraftMessageInput.value = draft.content || '';
+                    aiDraftMessageInput.dispatchEvent(new Event('input', { bubbles: true }));
+                }
 
                 var provider = (data.provider || '').toLowerCase();
                 var model = data.model || '';
                 var isFallback = !!(data.fallback_used || provider === 'local' || model === 'local-fallback');
 
-                var modelLabel = 'AI Assistant';
-                var modelIcon = 'fas fa-robot';
-                var modelBadgeClass = 'badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 small';
-
-                if (provider === 'gemini') {
-                    var displayModel = model ? model.replace(/^models\//, '') : 'Gemini';
-                    modelLabel = 'Gemini ' + displayModel;
-                    modelIcon = 'fas fa-magic';
-                    modelBadgeClass = 'badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 small';
-                } else if (provider === 'openai') {
-                    modelLabel = 'OpenAI ' + model;
-                    modelIcon = 'fas fa-robot';
-                    modelBadgeClass = 'badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 small';
-                } else if (isFallback) {
-                    modelLabel = 'Local fallback';
-                    modelIcon = 'fas fa-cogs';
-                    modelBadgeClass = 'badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 small';
-                } else if (model) {
-                    modelLabel = model;
-                }
-
                 if (aiDraftModelBadge) {
-                    aiDraftModelBadge.className = '';
-                    aiDraftModelBadge.innerHTML = '<span class="' + modelBadgeClass + '"><i class="' + modelIcon + ' me-1"></i> ' + escapeHtml(modelLabel) + '</span>';
+                    aiDraftModelBadge.className = 'd-none';
+                    aiDraftModelBadge.innerHTML = '';
                 }
                 if (aiDraftTimeBadge) {
                     var now = new Date();
-                    aiDraftTimeBadge.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    aiDraftTimeBadge.textContent = 'Generated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 }
                 if (annAiModel) annAiModel.value = model || (isFallback ? 'local-fallback' : (provider || 'gemini'));
                 if (annAiGeneratedAt) annAiGeneratedAt.value = data.generated_at || new Date().toISOString();
@@ -2098,15 +2406,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                 var provider = (data.provider || '').toLowerCase();
                 var model = data.model || '';
                 var isFallback = !!(data.fallback_used || provider === 'local' || model === 'local-fallback');
-                var metaText = 'Gemini · Generated just now';
-
-                if (provider === 'gemini') {
-                    metaText = 'Gemini · Generated just now';
-                } else if (provider === 'openai') {
-                    metaText = 'OpenAI · ' + (model || 'gpt-4.1');
-                } else if (isFallback) {
-                    metaText = 'Local fallback';
-                }
+                var metaText = 'Generated just now';
 
                 if (eventAiMetadata) {
                     eventAiMetadata.textContent = metaText;
@@ -2264,5 +2564,6 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
     });
     </script>
 <?php endif; ?>
-
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

@@ -17,8 +17,8 @@ try {
     $currentUserId = (int) getCurrentUserId();
     $userRoleKey = getCurrentUserRoleKey();
 
-    $isOsaAdmin = smsRoleAllowedForModule(['osa', 'superadmin'], 'cocurricular')
-        || in_array($userRoleKey, ['osa', 'superadmin', 'sms_admin'], true);
+    $isOsaAdmin = smsRoleAllowedForModule(['osa', 'staff', 'superadmin'], 'cocurricular')
+        || in_array($userRoleKey, ['osa', 'staff', 'superadmin', 'sms_admin'], true);
 
     $isFacultyUser = in_array($userRoleKey, ['faculty', 'adviser', 'panel', 'grammarian', 'research_director', 'hr', 'department_chair'], true)
         || cocurricularIsValidFacultyUser($currentUserId);
@@ -99,7 +99,14 @@ try {
         'venue' => trim((string) ($parsedBody['venue'] ?? '')),
         'audience' => trim((string) ($parsedBody['audience'] ?? '')),
         'additional_instructions' => trim((string) ($parsedBody['additional_instructions'] ?? '')),
+        'is_regenerate' => !empty($parsedBody['is_regenerate']),
+        'variation' => (int) ($parsedBody['variation'] ?? 0),
+        'variation_seed' => (int) ($parsedBody['variation_seed'] ?? 0),
     ];
+
+    if ($input['topic'] === '' && $input['title'] !== '') {
+        $input['topic'] = $input['title'];
+    }
 
     // Event integration: if event_id is supplied, verify and pre-fill details
     $eventId = (int) ($parsedBody['event_id'] ?? 0);

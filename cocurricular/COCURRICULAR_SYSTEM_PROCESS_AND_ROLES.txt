@@ -1,0 +1,525 @@
+================================================================================
+       CO-CURRICULAR MANAGEMENT SYSTEM — COMPLETE SYSTEM PROCESS & ROLES
+            Bestlink College of the Philippines (BCP) — SMS 2 Capstone
+================================================================================
+Module Location : modules/cocurricular/
+Database        : cocurricular_db (24 Tables, federated with sms2_db.users)
+Date Updated    : December 2026
+Completion      : 10 of 10 Assigned SMS 2 Submodules Complete (100% Operational)
+
+--------------------------------------------------------------------------------
+1. EXECUTIVE OVERVIEW & SYSTEM SCOPE
+--------------------------------------------------------------------------------
+The Co-Curricular Management System is a dedicated, full-stack module inside
+the Bestlink College of the Philippines (BCP) Student Management System 2
+(SMS 2). It digitizes and automates the entire lifecycle of student clubs,
+campus organizations, governance, finance, community service, and reporting.
+
+All 10 Assigned Co-Curricular Submodules Implemented:
+   1. Club Registration Portal     (`pages/club-registration-portal.php`)
+   2. Student Club Memberships     (`pages/student-club-membership.php`, `my-club.php`,
+                                    `membership-applications.php`, `club-members.php`)
+   3. Club Officer Elections       (`pages/club-officer-elections.php`)
+   4. Event & Activity Logs        (`pages/event-activity-logs.php`)
+   5. Attendance Tracker           (`pages/event-attendance.php`, `student-attendance.php`)
+   6. Club Achievement Records     (`pages/club-achievement-records.php`)
+   7. Budget Requests              (`pages/budget-requests.php`)
+   8. Inter-club Communication     (`pages/inter-school-communication.php`)
+   9. Volunteer Hour Tracking      (`pages/volunteer-hour-tracking.php`)
+  10. Club Directory               (`pages/club-directory.php`)
+
+Core Supporting Engines Integrated Across All Submodules:
+  - Co-Curricular Administrator Overview Dashboard (`modules/cocurricular/index.php`)
+  - Printable Student Co-Curricular Portfolio & Clearance (`pages/student-portfolio.php`)
+  - Faculty Adviser Assigned Club Portal (`pages/faculty-adviser.php`)
+  - Events & Participant Screening (`student-affairs-events.php`, `student-affairs-event-participants.php`)
+  - Official Club & Campus Announcements (`student-affairs-announcements.php`)
+  - One-Command CLI Database Installer (`database/install_cocurricular.php`)
+  - AI-Assisted Drafting Engine (Google Gemini / OpenAI + Local Deterministic Fallback)
+  - Real-time In-App Notification Center + Firebase Cloud Messaging (FCM HTTP v1)
+
+
+--------------------------------------------------------------------------------
+2. SYSTEM OPERATORS & USER ROLES (WHO OPERATES WHAT)
+--------------------------------------------------------------------------------
+The system is operated by five (5) human role groups and one (1) automated
+background service engine:
+
+================================================================================
+A. STUDENT (`role: student`)
+================================================================================
+Enrolled BCP students who discover clubs, participate in governance/events,
+render community service, and build their official co-curricular portfolio.
+
+Student Responsibilities & Actions:
+  1. Discover & Join Clubs (`club-directory.php`, `club-registration-portal.php`):
+     - Browse active accredited clubs by category/search and submit online
+       membership applications (protected against duplicate pending requests).
+  2. Manage Memberships (`student-club-membership.php`, `my-club.php`):
+     - Track application statuses (Pending, Approved, Rejected) or resign/leave.
+     - Access the private "My Club" workspace once approved, featuring pinned
+       announcements/events carousel, active officers, interactive calendar,
+       live Election cards, verified Club Achievements, and personal Volunteer
+       Hours & Attendance analytics.
+  3. Participate in Club Officer Elections (`club-officer-elections.php`):
+     - File candidacy with a platform/manifesto during Nomination periods.
+     - Cast an official electronic ballot (1 vote per position, server-locked
+       against double voting) when voting is Open.
+     - View certified results and newly elected officers when Finalized.
+  4. Event Registration & Attendance (`my-club.php`, `student-attendance.php`):
+     - Click "Express Interest" on published club events.
+     - Submit streamlined Yes/No event attendance ("Did you attend this event?")
+       once approved and when the attendance session is active.
+  5. Track & Submit Achievements (`club-achievement-records.php`):
+     - View verified club trophies and personal credited honors, submit new
+       awards with certificate proof for official verification, and print a summary.
+  6. Log Volunteer Service Hours (`volunteer-hour-tracking.php`):
+     - Browse open club volunteer drives, log rendered hours with optional
+       proof, track verified hours, and print a Volunteer Service Summary.
+  7. Print Official Co-Curricular Portfolio & Clearance (`student-portfolio.php`):
+     - Generate a consolidated, official printable BCP Co-Curricular Record
+       combining approved clubs, officer roles, attendance rate %, verified
+       achievements, and verified volunteer hours in one document.
+  8. Receive Notifications:
+     - Instant in-app bell alerts & browser Web Push notifications (FCM) for
+       membership decisions, new events/announcements, open attendance, open/
+       finalized elections, verified achievements, and verified volunteer hours.
+
+
+================================================================================
+B. FACULTY ADVISER / TEACHER (`role: faculty`, `adviser`, `hr`, `panel`, etc.)
+================================================================================
+Verified faculty members officially appointed by the Administrator to supervise, mentor, and
+manage a specific student club. All adviser pages enforce strict club scoping
+(`clubs.adviser_id == currentUserId`; unauthorized clubs return HTTP 403).
+
+Faculty Adviser Responsibilities & Actions:
+  1. Club Workspace Hub (`faculty-adviser.php`):
+     - Manage Overview, Approved Members & Pending Applications, Events,
+       Announcements (manual or AI-assisted), Attendance, plus quick tabs to
+       Elections, Activity Logs, Achievements, Budget, Inter-club, and Volunteers.
+  2. Membership & Participant Screening:
+     - Approve or reject pending club membership applications (with reasons)
+       and screen students who expressed interest in club events.
+  3. Event & Attendance Management (`event-attendance.php`):
+     - Schedule/publish club events (with AI description assistant), launch
+       attendance sessions, monitor live Yes/No check-ins, apply manual
+       overrides, and finalize sessions (auto-marking non-respondents Absent).
+  4. Administer Club Officer Elections (`club-officer-elections.php`):
+     - Create elections and officer positions, nominate/approve/disqualify
+       candidates, control Draft -> Nomination -> Open -> Closed -> Finalized
+       lifecycle, resolve ties, and auto-sync winners into `club_officers`.
+  5. Record Event & Activity Logs (`event-activity-logs.php`):
+     - Submit Post-Event Completion Reports (auto-pulling attendance turnout
+       from `club_event_attendance_records`) and manual meeting/activity logs
+       with documentation uploads, CSV export, and printable accreditation reports.
+  6. Submit Club Achievements (`club-achievement-records.php`):
+     - Submit club/member awards with certificate proof and multi-student
+       recipient credits for Administrator / Academic Officer verification.
+  7. Prepare Budget Proposals & Liquidations (`budget-requests.php`):
+     - Create itemized PHP budget requests, endorse proposals to the Administrator, and
+       submit post-event liquidations with actual spend & official receipts.
+  8. Inter-club Communication (`inter-school-communication.php`):
+     - Message other clubs for joint events/collaborations, track read receipts,
+       share PDF/image attachments, and receive Administrator campus broadcasts.
+  9. Manage Volunteer Drives & Verify Hours (`volunteer-hour-tracking.php`):
+     - Create volunteer opportunities, verify/reject student-logged hours,
+       bulk auto-credit verified volunteer hours from finalized event attendance,
+       and review the top student volunteers leaderboard.
+
+
+================================================================================
+C. ADMINISTRATOR (`role_key: osa` — Label: "Administrator")
+================================================================================
+The central institutional authority overseeing all student organizations,
+accreditation compliance, funding approvals, and campus-wide policies.
+
+Administrator Responsibilities & Actions:
+  1. Command Center Dashboard (`modules/cocurricular/index.php`):
+     - Live institutional KPIs across all 10 submodules, Pending Action Queue
+       (memberships, budgets, achievements, volunteer hours, unassigned clubs),
+       12-tile Quick Access Directory, and Recent Activity Audit Feed.
+  2. Club Accreditation & Adviser Appointment (`club-directory.php`, `assign-adviser.php`):
+     - Register new clubs, update profiles/status (Active/Pending/Inactive),
+       and officially assign verified Faculty Advisers to each club.
+  3. Institution-Wide Membership, Events & Announcements Oversight:
+     - Audit/process membership applications (`membership-applications.php`),
+       view master approved roster (`club-members.php`), publish campus-wide
+       announcements (`student-affairs-announcements.php`), and manage events
+       (`student-affairs-events.php`, `student-affairs-event-participants.php`).
+  4. Institution-Wide Elections & Attendance Auditing:
+     - Full visibility and administrative control over elections
+       (`club-officer-elections.php`) and attendance (`event-attendance.php`).
+  5. Official Verification & Financial Authority:
+     - Officially Verify or Reject submitted Club Achievements (or record
+       directly verified awards) in `club-achievement-records.php`.
+     - Review Budget Requests, set approved PHP amounts, approve/reject
+       funding, and audit post-event liquidation receipts in `budget-requests.php`.
+  6. Campus-Wide Communications, Student Clearances & Audit Exports:
+     - Send Official Campus Broadcasts to all active clubs via Inter-club
+       Communication (`inter-school-communication.php`).
+     - Select and print any student's Official Co-Curricular Clearance Summary
+       in `student-portfolio.php`.
+     - Audit immutable activity trails, volunteer leaderboards, CSV exports,
+       and printable reports for accreditation compliance.
+
+
+================================================================================
+D. STAFF (`role_key: staff` — Label: "Staff")
+================================================================================
+Frontline operational personnel who handle day-to-day Co-Curricular intake,
+event/attendance logistics, elections support, volunteer processing, and
+documentation across all student clubs — WITHOUT executive club-accreditation
+authority, final budget approval authority, or official achievement verification
+authority.
+
+Staff Responsibilities & Actions:
+  1. Operations Hub (`modules/cocurricular/index.php`):
+     - View live institutional KPIs, pending operational queues, and recent
+       activity logs across all clubs.
+  2. Read-Only Club Directory & Full Membership Processing:
+     - Browse clubs (`club-directory.php`) in read-only mode (cannot create/
+       edit/deactivate clubs or assign Faculty Advisers — restricted to
+       Administrator).
+     - Review, approve, or reject student club membership applications
+       (`membership-applications.php`) and view master rosters (`club-members.php`).
+  3. Events, Announcements, Participant Screening & Attendance Logistics:
+     - Manage campus/club announcements (`student-affairs-announcements.php`)
+       and events (`student-affairs-events.php`), including AI draft assistance.
+     - Screen event participant requests (`student-affairs-event-participants.php`).
+     - Open, monitor, override, close, and finalize live Yes/No attendance
+       sessions (`event-attendance.php`).
+  4. Elections, Activity Logs, Inter-club Comms & Volunteer Tracking:
+     - Administer campus-wide club officer elections (`club-officer-elections.php`).
+     - Record Post-Event Completion Reports and manual logs, export CSV, and
+       print accreditation reports (`event-activity-logs.php`).
+     - Coordinate with clubs and send advisories (`inter-school-communication.php`).
+     - Create volunteer drives, verify/reject student service hours, auto-credit
+       event attendance hours, and export summaries (`volunteer-hour-tracking.php`).
+  5. Assisted Intake for Achievements & Budgets (Strict Governance Boundaries):
+     - Achievements (`club-achievement-records.php`): Encode and submit `Pending`
+       achievements for any club, download certificates, and export CSV/Print.
+       CANNOT verify or reject achievements (HTTP 403 — reserved for
+       Administrator and Academic Officer).
+     - Budgets (`budget-requests.php`): Prepare/endorse club drafts and upload
+       post-event liquidations & receipts across clubs. CANNOT approve or reject
+       funding (`osa_approve`/`osa_reject` return HTTP 403 — reserved for
+       Administrator).
+  6. Student Clearances (`student-portfolio.php`):
+     - Select and print any student's Official Co-Curricular Clearance Summary.
+
+
+================================================================================
+E. ACADEMIC OFFICER (`role_key: acad_officer` — Label: "Academic Officer")
+================================================================================
+Academic governance and accreditation oversight officer responsible for
+verifying the academic merit of student/club honors, auditing institutional
+compliance, and issuing student co-curricular clearances — strictly separated
+from day-to-day club operations and financial disbursement.
+
+Academic Officer Responsibilities & Actions:
+  1. Academic Oversight Dashboard (`modules/cocurricular/index.php`):
+     - Tailored oversight dashboard highlighting pending achievement
+       verifications, verified awards, verified service hours, and read-only
+       audit links across all organizations.
+  2. Official Achievement Co-Verification Authority (`club-achievement-records.php`):
+     - Co-verifying authority alongside the Administrator: review pending club
+       and student award submissions, inspect uploaded certificate proofs, and
+       officially Verify or Reject achievements (or record directly verified
+       academic/co-curricular honors), with CSV export and printable reports.
+  3. Read-Only Institutional & Accreditation Audits (Campus-Wide, HTTP 403 on POST):
+     - Club Directory & Approved Members (`club-directory.php`, `club-members.php`):
+       Inspect accredited clubs, assigned advisers, officers, and member rosters.
+     - Event & Activity Logs (`event-activity-logs.php`): Audit post-event
+       completion reports, attendance turnouts, documentation attachments,
+       CSV exports, and printable accreditation reports.
+     - Club Officer Elections (`club-officer-elections.php`): Audit published
+       elections, voter turnout, and certified officer rosters (Draft elections
+       and all mutation actions are blocked with HTTP 403).
+     - Budget Requests (`budget-requests.php`): Audit itemized proposals,
+       approved/liquidated totals, receipts, CSV exports, and printable forms.
+     - Volunteer Hour Tracking (`volunteer-hour-tracking.php`): Audit civic
+       service logs, proofs, Top Student Volunteers leaderboard, and reports.
+  4. Student Co-Curricular Clearances (`student-portfolio.php`):
+     - Select and print any student's consolidated Official Co-Curricular
+       Portfolio & Clearance Summary for graduation, honors, or scholarship
+       evaluation.
+  5. Strict Operational Separation (Blocked HTTP 403 & Hidden in Sidebar):
+     - Cannot access operational Administrator/Staff workflows: Membership
+       Applications, Announcements, Events, Event Participants, Attendance
+       Tracker, Inter-club Communication, Club/Adviser Management, or AI
+       drafting endpoints.
+
+
+================================================================================
+F. AUTOMATED SYSTEM ENGINE (BACKGROUND SERVICES)
+================================================================================
+  1. Notification Triggers (`includes/cocurricular-notification-triggers.php`):
+     - Automatically creates in-app alerts and dispatches FCM Web Push alerts
+       for memberships, announcements, events, attendance, elections,
+       achievements, budgets, inter-club messages, and volunteer verifications.
+  2. Automatic Activity Logger (`cocurricularRecordActivityLog()`):
+     - Silently records immutable audit trail entries into `club_activity_logs`
+       whenever core operations execute across the module.
+  3. Attendance Reminder Cron (`jobs/process-attendance-notifications.php`):
+     - Evaluates open attendance sessions and sends deadline reminders to
+       approved participants who have not yet responded.
+
+
+--------------------------------------------------------------------------------
+3. DATABASE ARCHITECTURE (`cocurricular_db` — 24 TABLES)
+--------------------------------------------------------------------------------
+Core Clubs, Membership & Content:
+  1. `clubs`                          - Registered organizations, status, and `adviser_id`
+  2. `club_officers`                  - Official club officers (auto-synced on election finalization)
+  3. `club_membership_applications`   - Full lifecycle (Pending/Approved/Rejected/Resigned/Removed)
+  4. `club_announcements`             - Club/OSA bulletins with pinning, images, and AI metadata
+  5. `club_events`                    - Scheduled club events (Draft/Published/Completed/Cancelled)
+  6. `club_event_participants`        - Student Express Interest queue (Pending/Approved/Rejected)
+
+Attendance & Notifications:
+  7. `club_event_attendance`          - Attendance session master records & deadlines
+  8. `club_event_attendance_records`  - Individual participant roster (Not Marked/Present/Absent)
+  9. `cocurricular_notifications`     - In-app notification inbox & read status
+ 10. `cocurricular_fcm_tokens`        - Registered browser FCM Web Push device tokens
+
+Club Officer Elections (Migration v5):
+ 11. `club_elections`                 - Election master records (Draft/Nomination/Open/Closed/Finalized)
+ 12. `club_election_positions`        - Officer seats per election (President, VP, Secretary, etc.)
+ 13. `club_election_candidates`       - Student nominees, manifestos, and approval status
+ 14. `club_election_votes`            - Cast ballots (UNIQUE per election, position, voter)
+
+Event & Activity Logs (Migration v6):
+ 15. `club_activity_logs`             - Immutable audit trail, post-event reports, turnout, proofs
+
+Club Achievement Records (Migration v7):
+ 16. `club_achievements`              - Awards, levels (School..International), certificates, OSA status
+ 17. `club_achievement_recipients`    - Individual students credited per achievement
+
+Budget Requests, Inter-club Communication & Volunteer Tracking (Migration v8):
+ 18. `club_budget_requests`           - Proposals, requested/approved/spent PHP amounts, receipts
+ 19. `club_budget_items`              - Itemized line-item breakdown (qty, unit cost, subtotal)
+ 20. `interclub_threads`              - Inter-club collaboration threads & OSA broadcasts
+ 21. `interclub_recipients`           - Target clubs & read-receipt timestamps
+ 22. `interclub_messages`             - Conversation replies & shared attachments
+ 23. `volunteer_opportunities`        - Club community service drives & hour caps
+ 24. `volunteer_hour_logs`            - Student logged hours, proofs, verification status
+
+*Note: Run `C:\xampp\php\php.exe modules/cocurricular/database/install_cocurricular.php`
+on any fresh machine to non-destructively create `cocurricular_db` and apply
+all migrations (v1-v8). `cocurricularEnsureDatabaseSchema()` also self-heals
+missing tables/columns automatically on runtime.
+
+
+--------------------------------------------------------------------------------
+4. STEP-BY-STEP END-TO-END SYSTEM PROCESSES
+--------------------------------------------------------------------------------
+
+PROCESS 1: CLUB DIRECTORY & REGISTRATION PORTAL (#10 & #1)
+--------------------------------------------------------------------------------
+[1] Administrator creates/activates a club in `club-directory.php` and assigns a
+    verified Faculty Adviser via `endpoints/assign-adviser.php`.
+[2] Student browses active clubs in `club-directory.php` and clicks "Join Club".
+[3] Student fills `club-registration-portal.php` (reason, interests, preferred
+    participation, agreement). An idempotency constraint blocks duplicate
+    Pending/Approved requests for the same club.
+[4] Application is saved as `Pending` for review.
+
+PROCESS 2: STUDENT CLUB MEMBERSHIPS & "MY CLUB" WORKSPACE (#2)
+--------------------------------------------------------------------------------
+[1] Faculty Adviser (`faculty-adviser.php`), Administrator, or Staff
+    (`membership-applications.php`) reviews the applicant and clicks Approve or
+    Reject (with optional reason).
+[2] System logs the decision in `club_activity_logs` and dispatches in-app +
+    FCM push notifications to the student.
+[3] Approved students unlock `my-club.php?club_id=X`, displaying:
+    - Pinned Announcements & Events Hero Carousel
+    - Club Profile & Live Official Club Officers
+    - Announcements Feed & Events Feed ("Express Interest")
+    - Interactive Event Calendar & Personal Attendance Stats
+    - Live Sections for Elections, Verified Achievements, and Volunteer Hours.
+[4] Students may track all requests or resign from a club via
+    `student-club-membership.php` (allowing re-application later).
+
+PROCESS 3: CLUB OFFICER ELECTIONS & AUTO-OFFICER SYNC (#3)
+--------------------------------------------------------------------------------
+[1] Setup: Adviser, Administrator, or Staff creates an election in
+    `club-officer-elections.php` with school year, schedule, and officer positions (Draft).
+[2] Nomination: Election moves to `Nomination`. Approved club members can file
+    candidacies with a manifesto, or Adviser/Administrator/Staff can nominate
+    approved members and approve/disqualify candidates.
+[3] Voting: Election moves to `Open` (requires >=1 position and >=1 approved
+    candidate). All approved club members receive an "Election Voting Open"
+    alert. Each approved member casts 1 vote per position on the electronic
+    ballot; double voting is blocked both in PHP and by DB UNIQUE index.
+[4] Closing & Finalization: Adviser/Administrator/Staff closes voting (`Closed`),
+    reviews live turnout % and tallies, resolves any 1st-place tie via the
+    tie-breaker modal, and clicks "Finalize & Sync Club Officers".
+[5] Auto-Sync: Election locks permanently (`Finalized`), winning candidates
+    automatically replace the club's `club_officers` roster (updating `my-club.php`
+    immediately), results are announced via notifications, and the finalization
+    is logged in `club_activity_logs`.
+
+PROCESS 4: EVENTS, AI DRAFTING & PARTICIPANT SCREENING
+--------------------------------------------------------------------------------
+[1] Adviser, Administrator, or Staff drafts an event or announcement manually or
+    clicks "Generate with AI" (`endpoints/generate-event-description.php` /
+    `generate-announcement.php`, powered by Gemini / OpenAI with local fallback).
+[2] Publishing the event notifies all approved club members and logs an
+    `event_published` entry in `club_activity_logs`.
+[3] Students click "Express Interest" in `my-club.php`; Adviser, Administrator,
+    or Staff screens and approves participants (`student-affairs-event-participants.php`
+    or `faculty-adviser.php`). Only Approved participants enter attendance rosters.
+
+PROCESS 5: STREAMLINED "YES/NO" ATTENDANCE TRACKER (#5)
+--------------------------------------------------------------------------------
+[1] Adviser, Administrator, or Staff opens an attendance session in `event-attendance.php`
+    (setting deadline and snapshotting all Approved participants as `Not Marked`).
+[2] Approved students receive an alert, open `student-attendance.php`, and
+    answer "Did you attend this event?" by clicking [Yes] (`Present`) or
+    [No] (`Absent`). Responses are idempotent and cannot be altered once sent.
+[3] Adviser/Administrator/Staff monitors live counts, applies manual overrides if
+    needed, closes the session, and clicks "Finalize Attendance" — atomically
+    marking all remaining `Not Marked` attendees as `Absent`, locking the session,
+    and recording a turnout audit entry in `club_activity_logs`.
+
+PROCESS 6: EVENT & ACTIVITY LOGS & POST-EVENT REPORTS (#4)
+--------------------------------------------------------------------------------
+[1] Automatic Audit Trail: System actions (membership reviews, event creation,
+    attendance open/close/finalize, elections, achievements, budgets,
+    inter-club messages, verified volunteer hours) log automatically into
+    `club_activity_logs` as immutable records.
+[2] Post-Event Reports & Manual Logs: Advisers, Administrator, or Staff submit
+    Post-Event Completion Reports in `event-activity-logs.php`. Linking an event
+    automatically pulls attendance turnout from `club_event_attendance_records`,
+    supports PDF/image documentation uploads, and can mark Published events as
+    `Completed`. Manual meeting/activity logs can also be added.
+[3] Reporting: Filter by Club, Action Type, Date Range, or Keyword; download
+    CSV (`?export=csv`) or print an official accreditation Activity Report
+    (also auditable in read-only mode by the Academic Officer).
+
+PROCESS 7: CLUB ACHIEVEMENT RECORDS & OFFICIAL VERIFICATION (#6)
+--------------------------------------------------------------------------------
+[1] Adviser, Staff, or approved Student submits an achievement in
+    `club-achievement-records.php` (title, award rank, School-to-International
+    level, category, issuing body, date, optional certificate proof, and
+    credited approved student recipients). Status begins as `Pending`.
+    (Administrator and Academic Officer direct recordings are auto-verified.)
+[2] Administrator or Academic Officer reviews pending submissions and clicks
+    Verify or Reject (with notes).
+[3] System notifies the submitter & credited students, logs the event in
+    `club_activity_logs`, and publishes verified trophies to `my-club.php`
+    and the club/student CSV & printable achievement summaries.
+
+PROCESS 8: BUDGET REQUESTS, APPROVAL & LIQUIDATION (#7)
+--------------------------------------------------------------------------------
+[1] Faculty Adviser (or Staff assisting intake) creates an itemized budget
+    proposal in `budget-requests.php` with dynamic line items (quantity x unit
+    cost = live PHP total) linked to an event or general club operations
+    (`Draft` or `Adviser_Approved`).
+[2] Administrator reviews endorsed requests, sets the `approved_amount`, and
+    clicks Approve (`OSA_Approved`) or Reject (`Rejected` with remarks).
+    Submitter is notified automatically and the decision is logged.
+[3] After the activity, Adviser, Staff, or Administrator opens "Submit
+    Liquidation", enters `actual_spent`, and uploads the official receipt
+    (PDF/image). Status moves to `Liquidated`, updating KPI utilization totals
+    and printable/CSV reports (auditable read-only by the Academic Officer).
+
+PROCESS 9: INTER-CLUB COMMUNICATION & BROADCASTS (#8)
+--------------------------------------------------------------------------------
+[1] Adviser (from their assigned club), Administrator, or Staff composes a
+    thread in `inter-school-communication.php` choosing type (Collaboration,
+    Joint Event, Inquiry, Official Notice), target club(s) or Official Campus
+    Broadcast, message, and optional PDF/image attachment.
+[2] Target club advisers receive in-app/FCM notifications and see unread badges
+    in their Inbox. Opening a thread automatically records a read receipt
+    (`is_read = 1`, `read_at = NOW()`).
+[3] Participating clubs, Administrator, and Staff exchange threaded replies with
+    attachments until the thread starter or Administrator/Staff closes the thread.
+
+PROCESS 10: VOLUNTEER HOUR TRACKING & AUTO-CREDIT (#9)
+--------------------------------------------------------------------------------
+[1] Adviser, Administrator, or Staff publishes a Volunteer Drive/Opportunity in
+    `volunteer-hour-tracking.php` (service date, location, max credit hours).
+[2] Approved Students browse open drives, submit rendered hours with task
+    notes and optional proof upload (`Pending`).
+[3] Adviser, Administrator, or Staff verifies or rejects submitted logs
+    (notifying the student and logging verified hours), OR uses "Auto-Credit
+    Event" to bulk-credit verified volunteer hours to all `Present` attendees
+    of a club event.
+[4] Verified hours immediately update the student's Volunteer Service Ledger,
+    `my-club.php` Volunteer Hours widget, the Top Student Volunteers
+    leaderboard, CSV exports, and Printable Volunteer Service Summary.
+
+
+PROCESS 11: CO-CURRICULAR CLEARANCE PORTFOLIO & OVERVIEW DASHBOARD
+--------------------------------------------------------------------------------
+[1] Overview Dashboard (`index.php`): Upon opening Co-Curricular, Administrator,
+    Staff, and Academic Officer see tailored real-time counts of Active Clubs,
+    Pending Review Items, Approved/Liquidated Budgets, Verified Volunteer Hours,
+    a prioritized Pending Action Queue, and the 8 latest audit entries from
+    `club_activity_logs`.
+[2] Student Clearance (`student-portfolio.php`): Students (or Administrator,
+    Staff, or Academic Officer selecting any student) open the official
+    Co-Curricular Record & Clearance Summary, aggregating approved club
+    memberships, held officer positions, overall event attendance rate, verified
+    achievements, and cumulative verified volunteer hours into a single
+    `@media print` official BCP clearance document.
+
+
+--------------------------------------------------------------------------------
+5. ROLE PERMISSION MATRIX (ALL CO-CURRICULAR PAGES)
+--------------------------------------------------------------------------------
+
+| Page / File                              | Student | Faculty Adviser | Administrator | Staff       | Acad Officer | Access & Scope Rule                     |
+|:-----------------------------------------|:-------:|:---------------:|:-------------:|:-----------:|:------------:|:----------------------------------------|
+| `index.php` (Co-Curricular Overview)     | Redir   | Redirect->Hub   | Full          | Ops Hub     | Audit Hub    | Tailored overview for Admin/Staff/Acad  |
+| `club-directory.php`                     | View    | Redirect->Hub   | Full          | View (403*) | View (403*)  | *Only Administrator creates/edits clubs |
+| `club-registration-portal.php`           | Full    | No              | No            | No          | No           | Student club application form           |
+| `student-club-membership.php`            | Full    | No              | No            | No          | No           | Student membership tracker & resign     |
+| `my-club.php`                            | Member* | No              | No            | No          | No           | *Approved members of that club only     |
+| `student-portfolio.php`                  | Own*    | No (403)        | Full          | Full        | Full         | *Own clearance; Admin/Staff/Acad all    |
+| `student-attendance.php`                 | Full    | No              | No            | No          | No           | Student Yes/No attendance check-in      |
+| `faculty-adviser.php`                    | No      | Assigned*       | View          | No          | No           | *Assigned clubs only (403 otherwise)    |
+| `event-attendance.php`                   | No      | Assigned*       | Full          | Full        | No (403)     | Live attendance sessions & finalize     |
+| `club-officer-elections.php`             | Member* | Assigned*       | Full          | Full        | Audit (403*) | *Acad Officer read-only (non-Draft)     |
+| `event-activity-logs.php`                | No (403)| Assigned*       | Full          | Full        | Audit (403*) | *Acad Officer read-only + CSV/Print     |
+| `club-achievement-records.php`           | Member* | Assigned*       | Full          | Submit*     | Co-Verify    | *Staff Pending only; Admin/Acad Verify  |
+| `budget-requests.php`                    | No (403)| Assigned*       | Full          | Intake/Liq* | Audit (403*) | *Only Administrator Approves/Rejects    |
+| `inter-school-communication.php`         | No (403)| Assigned*       | Full          | Full        | No (403)     | Inter-club threads & Campus Broadcasts  |
+| `volunteer-hour-tracking.php`            | Member* | Assigned*       | Full          | Full        | Audit (403*) | *Acad Officer read-only + Leaderboard   |
+| `membership-applications.php`            | No      | Assigned*       | Full          | Full        | No (403)     | Central application screening           |
+| `club-members.php`                       | No      | No              | Full          | Full        | View         | Master approved members roster          |
+| `student-affairs-announcements.php`      | No      | No              | Full          | Full        | No (403)     | Central & AI announcements              |
+| `student-affairs-events.php`             | No      | No              | Full          | Full        | No (403)     | Central & AI events management          |
+| `student-affairs-event-participants.php` | No      | Assigned*       | Full          | Full        | No (403)     | Event participant screening             |
+
+
+--------------------------------------------------------------------------------
+6. SECURITY, PRIVACY & DATA INTEGRITY CONTROLS
+--------------------------------------------------------------------------------
+1. Strict Authentication & RBAC:
+   - Every page enforces `requireAuth()` and role checks prior to queries/UI.
+   - Unauthorized roles or cross-club tampering receive HTTP 403 Forbidden.
+2. Club Scoping Isolation:
+   - Faculty Advisers can only view/mutate clubs where `clubs.adviser_id`
+     matches their authenticated session user ID.
+   - Students can only access `my-club.php`, vote, file candidacies, submit
+     achievements, or log volunteer hours for clubs with `status = 'Approved'`.
+3. CSRF & SQL Injection Defense:
+   - Every POST action enforces `requireCsrf()` token validation.
+   - All database queries use parameterized PDO prepared statements.
+4. Secure File Uploads & Downloads:
+   - All attachments (event posters, activity proofs, achievement certificates,
+     budget receipts, inter-club files, volunteer proofs) use `smsSecureUpload()`
+     into `storage/uploads/` (blocked from direct web execution by `.htaccess`)
+     and are served only through RBAC-checked download handlers verifying
+     `realpath()` containment and `finfo` MIME whitelists.
+5. Export & Audit Integrity:
+   - All CSV exports neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`).
+   - System-generated entries in `club_activity_logs` are immutable.
+   - Finalized attendance sessions and finalized elections are permanently locked.
+
+================================================================================
+                         END OF DOCUMENT
+================================================================================

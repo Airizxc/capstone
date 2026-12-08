@@ -18,11 +18,11 @@ try {
     $currentUserId = (int) getCurrentUserId();
     $roleKey = getCurrentUserRoleKey();
 
-    if ($roleKey !== 'osa' && !smsIsGrantedAdminRole($roleKey) && !userCanAccessModule('cocurricular')) {
+    if (!smsRoleAllowedForModule(['osa'], 'cocurricular')) {
         http_response_code(403);
         echo json_encode([
             'success' => false,
-            'message' => 'Unauthorized. Only OSA or Admin can assign faculty advisers.',
+            'message' => 'Unauthorized. Only an Administrator can assign faculty advisers.',
         ], JSON_THROW_ON_ERROR);
         exit;
     }
@@ -48,13 +48,13 @@ try {
         $data = $_POST;
     }
 
-    // CSRF verification if token is passed
+    // CSRF verification
     $submittedToken = (string) ($data['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
-    if ($submittedToken !== '' && function_exists('verifyCsrfToken') && !verifyCsrfToken($submittedToken)) {
+    if (!csrfVerify($submittedToken)) {
         http_response_code(403);
         echo json_encode([
             'success' => false,
-            'message' => 'Invalid or expired CSRF token.',
+            'message' => 'Invalid or missing CSRF token.',
         ], JSON_THROW_ON_ERROR);
         exit;
     }

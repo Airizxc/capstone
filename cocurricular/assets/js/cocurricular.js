@@ -46,15 +46,38 @@ document.addEventListener('DOMContentLoaded', function () {
             modalEl.querySelector('[data-club-officers]').innerHTML = formatList(club.officers || []);
 
             var joinButton = modalEl.querySelector('[data-join-href]');
-            joinButton.href = joinButton.getAttribute('data-base-url') + '/modules/cocurricular/pages/club-registration-portal.php?club_id=' + encodeURIComponent(club.id);
-            if (club.status !== 'Active') {
-                joinButton.classList.add('disabled');
-                joinButton.setAttribute('aria-disabled', 'true');
-                joinButton.textContent = 'Not open for registration';
-            } else {
-                joinButton.classList.remove('disabled');
-                joinButton.removeAttribute('aria-disabled');
-                joinButton.textContent = 'Join Club';
+            if (!window.cocurricularIsStudent) {
+                if (joinButton) {
+                    joinButton.remove();
+                }
+            } else if (joinButton) {
+                var baseUrl = joinButton.getAttribute('data-base-url') || '';
+                var numClubId = parseInt(club.id, 10);
+                var studentStatus = (window.cocurricularStudentMemberships && typeof window.cocurricularStudentMemberships[numClubId] !== 'undefined')
+                    ? window.cocurricularStudentMemberships[numClubId]
+                    : null;
+
+                if (studentStatus === 'Approved') {
+                    joinButton.href = baseUrl + '/modules/cocurricular/pages/my-club.php?club_id=' + encodeURIComponent(club.id);
+                    joinButton.className = 'btn btn-primary';
+                    joinButton.removeAttribute('aria-disabled');
+                    joinButton.innerHTML = '<i class="fas fa-door-open me-1" aria-hidden="true"></i> Open Workspace';
+                } else if (studentStatus === 'Pending') {
+                    joinButton.href = baseUrl + '/modules/cocurricular/pages/student-club-membership.php';
+                    joinButton.className = 'btn btn-outline-warning text-dark';
+                    joinButton.removeAttribute('aria-disabled');
+                    joinButton.innerHTML = '<i class="fas fa-clock me-1" aria-hidden="true"></i> Application Pending';
+                } else if (club.status !== 'Active') {
+                    joinButton.href = '#';
+                    joinButton.className = 'btn btn-secondary disabled';
+                    joinButton.setAttribute('aria-disabled', 'true');
+                    joinButton.textContent = 'Not open for registration';
+                } else {
+                    joinButton.href = baseUrl + '/modules/cocurricular/pages/club-registration-portal.php?club_id=' + encodeURIComponent(club.id);
+                    joinButton.className = 'btn btn-primary';
+                    joinButton.removeAttribute('aria-disabled');
+                    joinButton.innerHTML = '<i class="fas fa-user-plus me-1" aria-hidden="true"></i> Join Club';
+                }
             }
 
             detailModal.show();

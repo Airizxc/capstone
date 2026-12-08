@@ -105,10 +105,16 @@ function cocurricularNotifyMembershipRejected(int $applicationId): bool
         return true;
     }
 
+    $reason = trim((string) ($application['rejection_reason'] ?? ''));
+    $message = "Your application to join {$clubName} was not approved.";
+    if ($reason !== '') {
+        $message .= " Reason: {$reason}";
+    }
+
     $notifId = cocurricularCreateNotification([
         'user_id' => $userId,
         'title' => 'Membership Application Update',
-        'message' => "Your application to join {$clubName} was not approved.",
+        'message' => $message,
         'type' => 'membership_rejected',
         'related_id' => $applicationId,
         'destination_url' => '/modules/cocurricular/pages/student-club-membership.php',
@@ -162,11 +168,13 @@ function cocurricularNotifyAnnouncementPublished(int $announcementId): bool
         count($approvedMembers)
     ));
 
+    $seenUserIds = [];
     foreach ($approvedMembers as $member) {
         $userId = (int) ($member['user_id'] ?? 0);
-        if ($userId <= 0) {
+        if ($userId <= 0 || isset($seenUserIds[$userId])) {
             continue;
         }
+        $seenUserIds[$userId] = true;
 
         if (cocurricularHasExistingTriggerNotification('announcement_new', $announcementId, $userId)) {
             continue;
@@ -218,13 +226,20 @@ function cocurricularNotifyEventPublished(int $eventId): bool
         return true;
     }
 
-    $destinationUrl = "/modules/cocurricular/pages/my-club.php?club_id={$clubId}#events";
+    $eventDate = !empty($event['event_date']) ? date('M j, Y', strtotime((string) $event['event_date'])) : '';
+    $startTime = !empty($event['start_time']) ? date('g:i A', strtotime((string) $event['start_time'])) : '';
+    $dateTimeStr = $eventDate !== '' ? ($startTime !== '' ? " scheduled for {$eventDate} at {$startTime}" : " scheduled for {$eventDate}") : '';
+    $eventMessage = "{$eventTitle} has been scheduled by {$clubName}{$dateTimeStr}.";
+
+    $destinationUrl = "/modules/cocurricular/pages/my-club.php?club_id={$clubId}&event_id={$eventId}#events";
+    $seenUserIds = [];
 
     foreach ($approvedMembers as $member) {
         $userId = (int) ($member['user_id'] ?? 0);
-        if ($userId <= 0) {
+        if ($userId <= 0 || isset($seenUserIds[$userId])) {
             continue;
         }
+        $seenUserIds[$userId] = true;
 
         if (cocurricularHasExistingTriggerNotification('event_new', $eventId, $userId)) {
             continue;
@@ -233,7 +248,7 @@ function cocurricularNotifyEventPublished(int $eventId): bool
         $notifId = cocurricularCreateNotification([
             'user_id' => $userId,
             'title' => 'New Club Event',
-            'message' => "{$clubName} published a new event: {$eventTitle}",
+            'message' => $eventMessage,
             'type' => 'event_new',
             'related_id' => $eventId,
             'destination_url' => $destinationUrl,
@@ -561,4 +576,341 @@ function cocurricularProcessAttendanceReminders(?int $reminderMinutesBeforeDeadl
         'reminders_sent' => $remindersSent,
         'deadline_reminders_sent' => $deadlineRemindersSent,
     ];
+}
+
+/**
+ * Trigger: Club Officer Election Voting Opened to Approved Club Members.
+ */
+function cocurricularNotifyElectionOpened(int $electionId): bool
+{
+    if ($electionId <= 0 || !function_exists('cocurricularGetElectionById')) {
+        return false;
+    }
+
+    $election = cocurricularGetElectionById($electionId);
+    if (!$election || (string) ($election['status'] ?? '') !== 'Open') {
+        return false;
+    }
+
+    $clubId = (int) ($election['club_id'] ?? 0);
+    $clubName = (string) ($election['club_name'] ?? 'Club');
+    $title = (string) ($election['title'] ?? 'Club Officer Election');
+    if ($clubId <= 0) {
+        return false;
+    }
+
+    $approvedMembers = cocurricularGetClubApprovedMembers($clubId);
+    if (empty($approvedMembers)) {
+        return true;
+    }
+
+    $deadlineNote = !empty($election['voting_end_at'])
+        ? ' Voting closes on ' . date('M j, Y g:i A', strtotime((string) $election['voting_end_at'])) . '.'
+        : '';
+    $destinationUrl = "/modules/cocurricular/pages/club-officer-elections.php?election_id={$electionId}";
+
+    $seenUserIds = [];
+    foreach ($approvedMembers as $member) {
+        $userId = (int) ($member['user_id'] ?? 0);
+        if ($userId <= 0 || isset($seenUserIds[$userId])) {
+            continue;
+        }
+        $seenUserIds[$userId] = true;
+
+        if (cocurricularHasExistingTriggerNotification('election_open', $electionId, $userId)) {
+            continue;
+        }
+
+        $notifId = cocurricularCreateNotification([
+            'user_id' => $userId,
+            'title' => 'Club Election Voting Open',
+            'message' => "Voting is now open for {$clubName} — {$title}.{$deadlineNote} Cast your ballot now!",
+            'type' => 'election_open',
+            'related_id' => $electionId,
+            'destination_url' => $destinationUrl,
+        ]);
+
+        if ($notifId) {
+            @cocurricularSendStoredNotification($notifId);
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Trigger: Club Officer Election Results Finalized to Approved Club Members.
+ */
+function cocurricularNotifyElectionFinalized(int $electionId): bool
+{
+    if ($electionId <= 0 || !function_exists('cocurricularGetElectionById')) {
+        return false;
+    }
+
+    $election = cocurricularGetElectionById($electionId);
+    if (!$election || (string) ($election['status'] ?? '') !== 'Finalized') {
+        return false;
+    }
+
+    $clubId = (int) ($election['club_id'] ?? 0);
+    $clubName = (string) ($election['club_name'] ?? 'Club');
+    $title = (string) ($election['title'] ?? 'Club Officer Election');
+    if ($clubId <= 0) {
+        return false;
+    }
+
+    $approvedMembers = cocurricularGetClubApprovedMembers($clubId);
+    if (empty($approvedMembers)) {
+        return true;
+    }
+
+    $destinationUrl = "/modules/cocurricular/pages/club-officer-elections.php?election_id={$electionId}";
+
+    $seenUserIds = [];
+    foreach ($approvedMembers as $member) {
+        $userId = (int) ($member['user_id'] ?? 0);
+        if ($userId <= 0 || isset($seenUserIds[$userId])) {
+            continue;
+        }
+        $seenUserIds[$userId] = true;
+
+        if (cocurricularHasExistingTriggerNotification('election_finalized', $electionId, $userId)) {
+            continue;
+        }
+
+        $notifId = cocurricularCreateNotification([
+            'user_id' => $userId,
+            'title' => 'Election Results Announced',
+            'message' => "Official results for {$clubName} — {$title} are now finalized. View the newly elected club officers.",
+            'type' => 'election_finalized',
+            'related_id' => $electionId,
+            'destination_url' => $destinationUrl,
+        ]);
+
+        if ($notifId) {
+            @cocurricularSendStoredNotification($notifId);
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Trigger: Club Achievement Verified or Rejected by OSA.
+ * Notifies the submitter and all credited student recipients.
+ */
+function cocurricularNotifyAchievementReviewed(int $achievementId): bool
+{
+    if ($achievementId <= 0 || !function_exists('cocurricularGetAchievementById')) {
+        return false;
+    }
+
+    $ach = cocurricularGetAchievementById($achievementId);
+    if (!$ach) {
+        return false;
+    }
+
+    $status = (string) ($ach['status'] ?? '');
+    if (!in_array($status, ['Verified', 'Rejected'], true)) {
+        return false;
+    }
+
+    $clubName = (string) ($ach['club_name'] ?? 'Club');
+    $title = (string) ($ach['title'] ?? 'Club Achievement');
+    $awardRank = (string) ($ach['award_rank'] ?? '');
+    $remarks = trim((string) ($ach['verification_remarks'] ?? ''));
+
+    $targetUserIds = [];
+    if (!empty($ach['created_by'])) {
+        $targetUserIds[(int) $ach['created_by']] = true;
+    }
+    foreach ((array) ($ach['recipients'] ?? []) as $rec) {
+        $uid = (int) ($rec['user_id'] ?? 0);
+        if ($uid > 0) {
+            $targetUserIds[$uid] = true;
+        }
+    }
+
+    if (empty($targetUserIds)) {
+        return true;
+    }
+
+    $isVerified = ($status === 'Verified');
+    $notifType = $isVerified ? 'achievement_verified' : 'achievement_rejected';
+    $notifTitle = $isVerified ? 'Club Achievement Verified' : 'Achievement Submission Update';
+    $message = $isVerified
+        ? "Official recognition! \"{$title}\" ({$awardRank}) for {$clubName} has been officially verified."
+        : "Your achievement submission \"{$title}\" for {$clubName} was not verified." . ($remarks !== '' ? " Note: {$remarks}" : '');
+    $destinationUrl = '/modules/cocurricular/pages/club-achievement-records.php?club_id=' . (int) $ach['club_id'];
+
+    foreach (array_keys($targetUserIds) as $uid) {
+        if ($uid <= 0 || cocurricularHasExistingTriggerNotification($notifType, $achievementId, $uid)) {
+            continue;
+        }
+        $notifId = cocurricularCreateNotification([
+            'user_id'         => $uid,
+            'title'           => $notifTitle,
+            'message'         => $message,
+            'type'            => $notifType,
+            'related_id'      => $achievementId,
+            'destination_url' => $destinationUrl,
+        ]);
+        if ($notifId) {
+            @cocurricularSendStoredNotification($notifId);
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Trigger: Budget Request Approved or Rejected by OSA.
+ */
+function cocurricularNotifyBudgetReviewed(int $requestId): bool
+{
+    if ($requestId <= 0 || !function_exists('cocurricularGetBudgetRequestById')) {
+        return false;
+    }
+    $req = cocurricularGetBudgetRequestById($requestId);
+    if (!$req) {
+        return false;
+    }
+    $status = (string) ($req['status'] ?? '');
+    if (!in_array($status, ['OSA_Approved', 'Rejected'], true)) {
+        return false;
+    }
+    $targetUserId = (int) ($req['submitted_by'] ?? 0);
+    if ($targetUserId <= 0) {
+        return false;
+    }
+
+    $isApproved = ($status === 'OSA_Approved');
+    $notifType = $isApproved ? 'budget_approved' : 'budget_rejected';
+    if (cocurricularHasExistingTriggerNotification($notifType, $requestId, $targetUserId)) {
+        return true;
+    }
+
+    $title = (string) ($req['title'] ?? 'Budget Request');
+    $clubName = (string) ($req['club_name'] ?? 'Club');
+    $amt = number_format((float) ($req['approved_amount'] ?? $req['requested_amount'] ?? 0), 2);
+    $remarks = trim((string) ($req['remarks'] ?? ''));
+
+    $notifId = cocurricularCreateNotification([
+        'user_id'         => $targetUserId,
+        'title'           => $isApproved ? 'Budget Request Approved' : 'Budget Request Update',
+        'message'         => $isApproved
+            ? "Administrator approved your budget request \"{$title}\" for {$clubName} (PHP {$amt})."
+            : "Your budget request \"{$title}\" for {$clubName} was rejected." . ($remarks !== '' ? " Note: {$remarks}" : ''),
+        'type'            => $notifType,
+        'related_id'      => $requestId,
+        'destination_url' => '/modules/cocurricular/pages/budget-requests.php?club_id=' . (int) $req['club_id'],
+    ]);
+    if ($notifId) {
+        @cocurricularSendStoredNotification($notifId);
+    }
+    return true;
+}
+
+/**
+ * Trigger: New Inter-club Communication Thread or Reply.
+ */
+function cocurricularNotifyInterclubMessage(int $threadId, int $actorUserId = 0): bool
+{
+    if ($threadId <= 0 || !function_exists('cocurricularGetInterclubThreadDetails')) {
+        return false;
+    }
+    $details = cocurricularGetInterclubThreadDetails($threadId);
+    if (!$details) {
+        return false;
+    }
+
+    $thread = $details['thread'];
+    $subject = (string) ($thread['subject'] ?? 'Inter-club Message');
+    $senderClub = (string) ($thread['sender_club_name'] ?? 'Co-Curricular Administrator');
+    $pdo = cocurricularDb();
+    if (!$pdo) {
+        return false;
+    }
+
+    // Collect adviser user IDs of recipient clubs + sender club
+    $clubIds = [];
+    if (!empty($thread['sender_club_id'])) {
+        $clubIds[] = (int) $thread['sender_club_id'];
+    }
+    foreach ((array) ($details['recipients'] ?? []) as $rec) {
+        $clubIds[] = (int) $rec['target_club_id'];
+    }
+    $clubIds = array_values(array_unique(array_filter($clubIds)));
+    if (empty($clubIds)) {
+        return true;
+    }
+
+    $ph = implode(',', array_fill(0, count($clubIds), '?'));
+    $stmt = $pdo->prepare("SELECT DISTINCT adviser_id FROM clubs WHERE id IN ($ph) AND adviser_id IS NOT NULL");
+    $stmt->execute($clubIds);
+    $adviserIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+    foreach ($adviserIds as $uid) {
+        if ($uid <= 0 || $uid === $actorUserId) {
+            continue;
+        }
+        $notifId = cocurricularCreateNotification([
+            'user_id'         => $uid,
+            'title'           => 'Inter-club Message: ' . mb_substr($subject, 0, 80),
+            'message'         => "New inter-club message from {$senderClub}: \"{$subject}\".",
+            'type'            => 'interclub_message',
+            'related_id'      => $threadId,
+            'destination_url' => '/modules/cocurricular/pages/inter-school-communication.php?thread_id=' . $threadId,
+        ]);
+        if ($notifId) {
+            @cocurricularSendStoredNotification($notifId);
+        }
+    }
+    return true;
+}
+
+/**
+ * Trigger: Student Volunteer Hours Verified or Rejected.
+ */
+function cocurricularNotifyVolunteerReviewed(int $logId): bool
+{
+    if ($logId <= 0 || !function_exists('cocurricularGetVolunteerLogById')) {
+        return false;
+    }
+    $log = cocurricularGetVolunteerLogById($logId);
+    if (!$log) {
+        return false;
+    }
+    $status = (string) ($log['status'] ?? '');
+    if (!in_array($status, ['Verified', 'Rejected'], true)) {
+        return false;
+    }
+    $studentUserId = (int) ($log['user_id'] ?? 0);
+    if ($studentUserId <= 0) {
+        return false;
+    }
+    $isVerified = ($status === 'Verified');
+    $notifType = $isVerified ? 'volunteer_verified' : 'volunteer_rejected';
+    if (cocurricularHasExistingTriggerNotification($notifType, $logId, $studentUserId)) {
+        return true;
+    }
+
+    $title = (string) ($log['activity_title'] ?? 'Volunteer Service');
+    $hrs = (float) ($log['hours_logged'] ?? 0);
+    $remarks = trim((string) ($log['remarks'] ?? ''));
+
+    $notifId = cocurricularCreateNotification([
+        'user_id'         => $studentUserId,
+        'title'           => $isVerified ? 'Volunteer Hours Verified' : 'Volunteer Hours Update',
+        'message'         => $isVerified
+            ? "Your {$hrs} volunteer hour(s) for \"{$title}\" have been verified and added to your service ledger."
+            : "Your volunteer hour log for \"{$title}\" was not verified." . ($remarks !== '' ? " Note: {$remarks}" : ''),
+        'type'            => $notifType,
+        'related_id'      => $logId,
+        'destination_url' => '/modules/cocurricular/pages/volunteer-hour-tracking.php',
+    ]);
+    if ($notifId) {
+        @cocurricularSendStoredNotification($notifId);
+    }
+    return true;
 }

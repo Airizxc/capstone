@@ -25,17 +25,19 @@ if ((int) $event['club_id'] !== $clubId) {
     exit('Event image not found.');
 }
 
-$isOsa = getCurrentUserRoleKey() === 'osa' && userCanAccessModule('cocurricular');
+$userId = (int) getCurrentUserId();
+$isModuleAdmin = smsRoleAllowedForModule(['osa', 'staff', 'acad_officer'], 'cocurricular');
+$isAssignedAdviser = cocurricularIsFacultyAdviserOfClub($userId, $clubId);
 $isApprovedStudent = getCurrentUserRoleKey() === 'student'
-    && getCurrentUserId() !== null
-    && cocurricularHasApprovedMembershipForClub($clubId, (int) getCurrentUserId());
+    && $userId > 0
+    && cocurricularHasApprovedMembershipForClub($clubId, $userId);
 
-if (!$isOsa && !$isApprovedStudent) {
+if (!$isModuleAdmin && !$isAssignedAdviser && !$isApprovedStudent) {
     http_response_code(403);
     exit('Unauthorized.');
 }
 
-if ($isApprovedStudent && (string) $event['status'] !== 'Published') {
+if ($isApprovedStudent && !$isModuleAdmin && !$isAssignedAdviser && (string) $event['status'] !== 'Published') {
     http_response_code(403);
     exit('Unauthorized.');
 }

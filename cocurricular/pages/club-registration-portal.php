@@ -4,8 +4,11 @@
  * Module: Co-Curricular
  */
 require_once __DIR__ . '/../../../config/config.php';
+require_once __DIR__ . '/../../../includes/authentication.php';
+require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../includes/cocurricular-db.php';
 
+requireAuth();
 if (getCurrentUserRoleKey() !== 'student') {
     header('Location: ' . BASE_URL . '/dashboard/index.php');
     exit;
@@ -30,6 +33,8 @@ $clubId = (int) ($_GET['club_id'] ?? 0);
 $club = $clubId ? cocurricularGetClubById($clubId) : null;
 $userId = getCurrentUserId();
 $student = cocurricularStudentProfile();
+$existingStatus = ($club && $userId) ? cocurricularStudentMembershipStatus((int) $club['id'], $userId) : ['pending' => false, 'approved' => false, 'rejected' => false];
+$hasActiveMembershipOrPending = !empty($existingStatus['pending']) || !empty($existingStatus['approved']);
 $successMessage = '';
 $showSuccess = false;
 $latestMembership = null;
@@ -43,6 +48,8 @@ $formData = [
 $isAjaxRequest = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireCsrf($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+
     $isAjaxRequest = !empty($_POST['ajax']) ||
         (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') ||
         (strpos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== false);
@@ -124,61 +131,168 @@ if (isset($_GET['joined']) && $club) {
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 ?>
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css" rel="stylesheet">
 
 <?php renderBreadcrumbs($breadcrumbs); ?>
 
+<div class="cc-page">
+<?php cocurricularRenderSubnav('club-directory'); ?>
+
+<header class="cc-hero">
+    <div class="cc-hero-inner">
+        <div class="cc-hero-copy">
+            <div class="cc-hero-eyebrow">
+                <i class="fas fa-user-plus"></i> Co-Curricular &middot; Membership Enrollment
+            </div>
+            <h1 class="cc-hero-title">Club Registration Portal</h1>
+            <p class="cc-hero-subtitle">
+                <?= $club
+                    ? 'Submit your official membership application for ' . htmlspecialchars((string) $club['club_name']) . '. Complete your interest profile and review before submission.'
+                    : 'Select an accredited student club from the directory to begin your membership application.' ?>
+            </p>
+        </div>
+        <div class="cc-hero-actions">
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="cc-btn-glass">
+                <i class="fas fa-arrow-left"></i> Back to Directory
+            </a>
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="cc-btn-white">
+                <i class="fas fa-user-check"></i> My Memberships
+            </a>
+        </div>
+    </div>
+</header>
+
 <?php if (!$club): ?>
-    <div class="alert alert-danger">Please select a club from the <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php">Club Directory</a> before registering.</div>
+    <div class="cc-empty">
+        <div class="cc-empty-icon"><i class="fas fa-compass"></i></div>
+        <h2 class="cc-empty-title">No Club Selected</h2>
+        <p class="cc-empty-text">Please browse the accredited Club Directory and select an active organization before submitting a membership application.</p>
+        <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-primary btn-sm px-4">
+            <i class="fas fa-users me-1"></i> Browse Club Directory
+        </a>
+    </div>
 <?php elseif ($showSuccess && $latestMembership): ?>
-    <section class="card mb-4">
-        <div class="card-body">
-            <div class="d-flex flex-column flex-md-row justify-content-between gap-3 align-items-start">
-                <div>
-                    <h2 class="h5 fw-semibold mb-2">Application Submitted Successfully</h2>
-                    <p class="mb-2 text-muted">Your application is now pending adviser approval.</p>
-                    <p class="mb-1"><strong>Club:</strong> <?= htmlspecialchars($club['club_name']) ?></p>
-                    <p class="mb-1"><strong>Status:</strong> <span class="badge rounded-pill bg-warning">Pending</span></p>
-                    <p class="mb-0"><strong>Application Date:</strong> <?= htmlspecialchars(date('M j, Y', strtotime($latestMembership['submitted_at']))) ?></p>
+    <section class="cc-card mb-4">
+        <div class="cc-card-body p-4">
+            <div class="d-flex flex-column flex-md-row justify-content-between gap-4 align-items-start align-items-md-center">
+                <div class="d-flex align-items-start gap-3">
+                    <span class="cc-avatar cc-avatar-lg cc-avatar-success"><i class="fas fa-check"></i></span>
+                    <div>
+                        <span class="cc-badge cc-badge-success cc-badge-dot mb-2">Application Submitted</span>
+                        <h2 class="h5 fw-bold mb-1" style="color:var(--cc-heading);">Application Submitted Successfully</h2>
+                        <p class="mb-3 text-muted small">Your membership request has been queued for Faculty Adviser / Administrator approval.</p>
+                        <div class="cc-meta-grid">
+                            <div class="cc-meta-item">
+                                <div class="cc-meta-item-label">Organization</div>
+                                <div class="cc-meta-item-value"><?= htmlspecialchars($club['club_name']) ?></div>
+                            </div>
+                            <div class="cc-meta-item">
+                                <div class="cc-meta-item-label">Status</div>
+                                <div class="cc-meta-item-value"><span class="cc-badge cc-badge-warning cc-badge-dot">Pending Review</span></div>
+                            </div>
+                            <div class="cc-meta-item">
+                                <div class="cc-meta-item-label">Application Date</div>
+                                <div class="cc-meta-item-value"><?= htmlspecialchars(date('M j, Y', strtotime($latestMembership['submitted_at']))) ?></div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <div class="d-flex flex-column gap-2">
-                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-primary">View My Club Memberships</a>
-                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-secondary">Back to Club Directory</a>
+                <div class="d-flex flex-column gap-2 flex-shrink-0">
+                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-primary btn-sm px-3">
+                        <i class="fas fa-user-check me-1"></i> View My Club Memberships
+                    </a>
+                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-secondary btn-sm px-3">
+                        <i class="fas fa-compass me-1"></i> Back to Club Directory
+                    </a>
                 </div>
             </div>
         </div>
     </section>
 <?php else: ?>
-    <div class="row g-4 justify-content-center">
-        <div class="col-12 col-lg-7 col-xl-6 mx-auto">
-            <section class="card mb-4">
-                <div class="card-body">
-                    <h2 class="h6 fw-semibold mb-3">Club registration</h2>
-                    <div class="cocurricular-stepper mb-3">
-                        <div class="cocurricular-step is-active">
-                            <span class="cocurricular-step-icon">1</span>
-                            <span class="cocurricular-step-label">Application</span>
-                        </div>
-                        <div class="cocurricular-step-line"></div>
-                        <div class="cocurricular-step">
-                            <span class="cocurricular-step-icon">2</span>
-                            <span class="cocurricular-step-label">Review</span>
+    <div class="row g-4 align-items-start">
+        <!-- Left Column: Organization Overview & Student Profile -->
+        <div class="col-12 col-lg-5">
+            <section class="cc-card mb-4">
+                <div class="cc-card-header">
+                    <h2 class="cc-card-title"><i class="fas fa-users text-primary"></i> Target Organization</h2>
+                    <span class="cc-badge <?= $club['status'] === 'Active' ? 'cc-badge-success' : ($club['status'] === 'Pending' ? 'cc-badge-warning' : 'cc-badge-neutral') ?> cc-badge-dot">
+                        <?= htmlspecialchars($club['status']) ?>
+                    </span>
+                </div>
+                <div class="cc-card-body">
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <span class="cc-avatar cc-avatar-lg"><?= htmlspecialchars(cocurricularUiInitials((string) $club['club_name'])) ?></span>
+                        <div>
+                            <h3 class="h6 fw-bold mb-1" style="color:var(--cc-heading);"><?= htmlspecialchars($club['club_name']) ?></h3>
+                            <span class="cc-badge cc-badge-primary"><?= htmlspecialchars($club['category']) ?></span>
                         </div>
                     </div>
-                    <p class="mb-2"><strong>Club:</strong> <?= htmlspecialchars($club['club_name']) ?></p>
-                    <p class="mb-2"><strong>Category:</strong> <?= htmlspecialchars($club['category']) ?></p>
-                    <p class="mb-2"><strong>Adviser:</strong> <?= htmlspecialchars($club['adviser']) ?></p>
-                    <p class="mb-0"><strong>Status:</strong> <span class="badge rounded-pill bg-<?= $club['status'] === 'Active' ? 'success' : ($club['status'] === 'Pending' ? 'warning' : 'secondary') ?>"><?= htmlspecialchars($club['status']) ?></span></p>
+                    <div class="cc-meta-grid">
+                        <div class="cc-meta-item">
+                            <div class="cc-meta-item-label">Faculty Adviser</div>
+                            <div class="cc-meta-item-value"><?= htmlspecialchars($club['adviser']) ?></div>
+                        </div>
+                        <div class="cc-meta-item">
+                            <div class="cc-meta-item-label">Enrollment Status</div>
+                            <div class="cc-meta-item-value"><?= $club['status'] === 'Active' ? 'Accepting Applications' : htmlspecialchars($club['status']) ?></div>
+                        </div>
+                    </div>
                 </div>
             </section>
 
+            <?php if ($club['status'] === 'Active' && empty($existingStatus['approved']) && empty($existingStatus['pending'])): ?>
+                <section class="cc-card">
+                    <div class="cc-card-header">
+                        <h2 class="cc-card-title"><i class="fas fa-id-card text-primary"></i> Applicant Information</h2>
+                        <span class="cc-badge cc-badge-neutral">Auto-Filled</span>
+                    </div>
+                    <div class="cc-card-body">
+                        <div class="cc-meta-grid">
+                            <div class="cc-meta-item">
+                                <div class="cc-meta-item-label">Full Name</div>
+                                <div class="cc-meta-item-value"><?= htmlspecialchars($student['full_name'] ?? 'N/A') ?></div>
+                            </div>
+                            <div class="cc-meta-item">
+                                <div class="cc-meta-item-label">Student ID</div>
+                                <div class="cc-meta-item-value"><span class="cc-code-pill"><?= htmlspecialchars($student['student_id'] ?? 'N/A') ?></span></div>
+                            </div>
+                            <div class="cc-meta-item" style="grid-column: 1 / -1;">
+                                <div class="cc-meta-item-label">Institutional Email</div>
+                                <div class="cc-meta-item-value"><?= htmlspecialchars($student['email'] ?? 'N/A') ?></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            <?php endif; ?>
+        </div>
+
+        <!-- Right Column: Stepper & Registration Form -->
+        <div class="col-12 col-lg-7">
+            <div class="cc-lifecycle mb-4" aria-label="Registration steps">
+                <div class="cc-lifecycle-step is-current">
+                    <span class="cc-lifecycle-num">1</span>
+                    <span>Application Form</span>
+                </div>
+                <span class="cc-lifecycle-sep"><i class="fas fa-chevron-right"></i></span>
+                <div class="cc-lifecycle-step">
+                    <span class="cc-lifecycle-num">2</span>
+                    <span>Review &amp; Agreement</span>
+                </div>
+                <span class="cc-lifecycle-sep"><i class="fas fa-chevron-right"></i></span>
+                <div class="cc-lifecycle-step">
+                    <span class="cc-lifecycle-num">3</span>
+                    <span>Adviser Approval</span>
+                </div>
+            </div>
+
             <?php if ($successMessage !== ''): ?>
-                <div class="alert alert-success"><?= $successMessage ?></div>
+                <div class="alert alert-success cc-alert"><?= $successMessage ?></div>
             <?php endif; ?>
 
             <?php if (!empty($errors)): ?>
-                <div class="alert alert-danger">
+                <div class="alert alert-danger cc-alert">
                     <ul class="mb-0">
                         <?php foreach ($errors as $error): ?>
                             <li><?= htmlspecialchars($error) ?></li>
@@ -188,33 +302,74 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             <?php endif; ?>
 
             <?php if ($club['status'] !== 'Active'): ?>
-                <div class="alert alert-warning">This club is not open for new membership applications at this time.</div>
-            <?php endif; ?>
-
-            <section class="card mb-4">
-                <div class="card-body">
-                    <h2 class="h6 fw-semibold mb-3">Your details</h2>
-                    <p class="mb-1"><strong>Name:</strong> <?= htmlspecialchars($student['full_name'] ?? 'N/A') ?></p>
-                    <p class="mb-1"><strong>Student ID:</strong> <?= htmlspecialchars($student['student_id'] ?? 'N/A') ?></p>
-                    <p class="mb-0"><strong>Email:</strong> <?= htmlspecialchars($student['email'] ?? 'N/A') ?></p>
+                <div class="cc-card">
+                    <div class="cc-card-body p-4 text-center">
+                        <div class="cc-empty-icon mb-3"><i class="fas fa-lock"></i></div>
+                        <h3 class="h6 fw-bold mb-1">Registration Currently Closed</h3>
+                        <p class="small text-muted mb-3">This club is not accepting new membership applications at this time.</p>
+                        <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-primary btn-sm">Return to Club Directory</a>
+                    </div>
                 </div>
-            </section>
-
-            <form id="cocurricularRegistrationForm" method="post" action="<?= htmlspecialchars(BASE_URL . '/modules/cocurricular/pages/club-registration-portal.php?club_id=' . urlencode((string) $club['id'])) ?>">
+            <?php elseif (!empty($existingStatus['approved'])): ?>
+                <div class="cc-card">
+                    <div class="cc-card-body p-4">
+                        <div class="d-flex align-items-start gap-3">
+                            <span class="cc-avatar cc-avatar-success"><i class="fas fa-check"></i></span>
+                            <div>
+                                <span class="cc-badge cc-badge-success cc-badge-dot mb-2">Active Membership</span>
+                                <h3 class="h6 fw-bold mb-1">You are already an approved member</h3>
+                                <p class="small text-muted mb-3">Your membership in <strong><?= htmlspecialchars($club['club_name']) ?></strong> is active. You can jump straight into your private club workspace.</p>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/my-club.php?club_id=<?= (int) $club['id'] ?>" class="btn btn-primary btn-sm">
+                                        <i class="fas fa-door-open me-1"></i> Open Club Workspace
+                                    </a>
+                                    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-outline-secondary btn-sm">
+                                        View My Memberships
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <?php elseif (!empty($existingStatus['pending'])): ?>
+                <div class="cc-card">
+                    <div class="cc-card-body p-4">
+                        <div class="d-flex align-items-start gap-3">
+                            <span class="cc-avatar cc-avatar-gold"><i class="fas fa-clock"></i></span>
+                            <div>
+                                <span class="cc-badge cc-badge-warning cc-badge-dot mb-2">Pending Review</span>
+                                <h3 class="h6 fw-bold mb-1">Application Already Submitted</h3>
+                                <p class="small text-muted mb-3">You already have a pending membership application for <strong><?= htmlspecialchars($club['club_name']) ?></strong> awaiting adviser review.</p>
+                                <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-clipboard-check me-1"></i> Check Application Status
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <?php else: ?>
+                <form id="cocurricularRegistrationForm" method="post" action="<?= htmlspecialchars(BASE_URL . '/modules/cocurricular/pages/club-registration-portal.php?club_id=' . urlencode((string) $club['id'])) ?>">
+                <?= csrfField() ?>
                 <input type="hidden" name="ajax" id="cocurricularAjaxIndicator" value="0">
-                <section class="card cocurricular-step-panel is-active" data-step-panel="1">
-                    <div class="card-body">
-                        <div id="cocurricularReviewValidationAlert" class="alert alert-danger d-none"></div>
+                <section class="cc-card cocurricular-step-panel is-active" data-step-panel="1">
+                    <div class="cc-card-header">
+                        <div>
+                            <h2 class="cc-card-title"><i class="fas fa-file-signature text-primary"></i> Membership Application Form</h2>
+                            <p class="cc-card-subtitle">Tell the club adviser about your motivation and how you plan to contribute.</p>
+                        </div>
+                    </div>
+                    <div class="cc-card-body">
+                        <div id="cocurricularReviewValidationAlert" class="alert alert-danger cc-alert d-none"></div>
                         <div class="mb-3">
-                            <label class="form-label" for="reason_for_joining">Why do you want to join this club?</label>
-                            <textarea id="reason_for_joining" name="reason_for_joining" class="form-control" rows="4" required><?= htmlspecialchars($formData['reason_for_joining']) ?></textarea>
+                            <label class="form-label small fw-semibold" for="reason_for_joining">Why do you want to join this club? <span class="text-danger">*</span></label>
+                            <textarea id="reason_for_joining" name="reason_for_joining" class="form-control" rows="4" placeholder="Share your goals, interest in the organization, and what you hope to learn or contribute..." required><?= htmlspecialchars($formData['reason_for_joining']) ?></textarea>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label" for="areas_of_interest">Areas of interest</label>
-                            <textarea id="areas_of_interest" name="areas_of_interest" class="form-control" rows="3" required><?= htmlspecialchars($formData['areas_of_interest']) ?></textarea>
+                            <label class="form-label small fw-semibold" for="areas_of_interest">Areas of Interest &amp; Skills <span class="text-danger">*</span></label>
+                            <textarea id="areas_of_interest" name="areas_of_interest" class="form-control" rows="3" placeholder="e.g., Public speaking, event design, coding, community outreach, photography..." required><?= htmlspecialchars($formData['areas_of_interest']) ?></textarea>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label" for="preferred_participation">Preferred participation</label>
+                        <div class="mb-4">
+                            <label class="form-label small fw-semibold" for="preferred_participation">Preferred Participation Role <span class="text-danger">*</span></label>
                             <select id="preferred_participation" name="preferred_participation" class="form-select" required>
                                 <option value="" <?= $formData['preferred_participation'] === '' ? 'selected' : '' ?>>Select participation type</option>
                                 <option value="Event support" <?= $formData['preferred_participation'] === 'Event support' ? 'selected' : '' ?>>Event support</option>
@@ -225,13 +380,16 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                             </select>
                         </div>
                         <input type="hidden" id="agreement" name="agreement" value="0">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-secondary">Cancel</a>
-                            <button type="button" class="btn btn-primary" id="cocurricularNextBtn">Continue to Review</button>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top">
+                            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-secondary btn-sm px-3">Cancel</a>
+                            <button type="button" class="btn btn-primary btn-sm px-4 fw-semibold" id="cocurricularNextBtn">
+                                Continue to Review <i class="fas fa-arrow-right ms-1"></i>
+                            </button>
                         </div>
                     </div>
                 </section>
             </form>
+            <?php endif; ?>
 
             <div class="modal fade cocurricular-modal" id="cocurricularReviewModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="cocurricularReviewModalLabel" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -643,5 +801,6 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         });
     </script>
 <?php endif; ?>
-
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

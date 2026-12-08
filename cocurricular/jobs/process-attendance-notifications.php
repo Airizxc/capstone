@@ -22,7 +22,7 @@ if (php_sapi_name() !== 'cli') {
     require_once __DIR__ . '/../../../includes/authentication.php';
     try {
         requireAuth();
-        if (getCurrentUserRoleKey() !== 'osa' && !smsIsGrantedAdminRole()) {
+        if (!smsRoleAllowedForModule(['osa'], 'cocurricular')) {
             http_response_code(403);
             echo json_encode(['success' => false, 'message' => 'Unauthorized access.']);
             exit;

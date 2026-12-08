@@ -17,8 +17,8 @@ try {
     $currentUserId = (int) getCurrentUserId();
     $userRoleKey = getCurrentUserRoleKey();
 
-    $isOsaAdmin = smsRoleAllowedForModule(['osa', 'superadmin'], 'cocurricular')
-        || in_array($userRoleKey, ['osa', 'superadmin', 'sms_admin'], true);
+    $isOsaAdmin = smsRoleAllowedForModule(['osa', 'staff', 'superadmin'], 'cocurricular')
+        || in_array($userRoleKey, ['osa', 'staff', 'superadmin', 'sms_admin'], true);
 
     $isFacultyUser = in_array($userRoleKey, ['faculty', 'adviser', 'panel', 'grammarian', 'research_director', 'hr', 'department_chair'], true)
         || cocurricularIsValidFacultyUser($currentUserId);

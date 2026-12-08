@@ -19,10 +19,12 @@
 
     function startFcmManager() {
         const config = window.COCURRICULAR_FCM_CONFIG || {};
-        const endpoint = config.endpoint || '/sms2-capstone/modules/cocurricular/endpoints/fcm-token.php';
-        const swPath = config.swPath || '/sms2-capstone/firebase-messaging-sw.js';
-        const swScope = config.swScope || '/sms2-capstone/';
-        const notificationApiEndpoint = config.notificationEndpoint || '/sms2-capstone/api/notifications.php';
+        const defaultBase = (typeof window !== 'undefined' && window.BASE_URL) ? String(window.BASE_URL) : '';
+        const endpoint = config.endpoint || (defaultBase + '/modules/cocurricular/endpoints/fcm-token.php');
+        const swPath = config.swPath || (defaultBase + '/firebase-messaging-sw.js');
+        const swScope = config.swScope || (defaultBase ? (defaultBase + '/') : '/');
+        const notificationApiEndpoint = config.notificationEndpoint || (defaultBase + '/api/notifications.php');
+        const cocurricularEndpoint = config.cocurricularEndpoint || (defaultBase + '/modules/cocurricular/endpoints/notifications.php');
 
         // Helper: HTML escaping for safe string rendering
         function escapeHtml(str) {
@@ -183,17 +185,30 @@
                 toastEl.setAttribute('data-notification-id', String(notifId));
             }
 
-            const announcementId = notifData.announcement_id || notifData.related_id || '';
+            const notifType = notifData.type || 'announcement_new';
+            const isEvent = notifType === 'event_new';
+            const isMembership = notifType === 'membership_approved' || notifType === 'membership_rejected';
+
+            const announcementId = notifData.announcement_id || (notifType === 'announcement_new' ? notifData.related_id : '') || '';
+            const eventId = notifData.event_id || (isEvent ? notifData.related_id : '') || '';
             const clubId = notifData.club_id || '';
+
             let rawUrl = notifData.destination_url || notifData.url || '';
-            if (!rawUrl && announcementId) {
-                rawUrl = '/sms2-capstone/modules/cocurricular/pages/my-club.php?club_id=' + encodeURIComponent(clubId) + '&announcement_id=' + encodeURIComponent(announcementId) + '#announcements';
-            } else if (!rawUrl) {
-                rawUrl = '/sms2-capstone/modules/cocurricular/pages/student-club-membership.php';
+            if (!rawUrl) {
+                if (isEvent && eventId) {
+                    rawUrl = defaultBase + '/modules/cocurricular/pages/my-club.php?club_id=' + encodeURIComponent(clubId) + '&event_id=' + encodeURIComponent(eventId) + '#events';
+                } else if (announcementId) {
+                    rawUrl = defaultBase + '/modules/cocurricular/pages/my-club.php?club_id=' + encodeURIComponent(clubId) + '&announcement_id=' + encodeURIComponent(announcementId) + '#announcements';
+                } else if (isMembership) {
+                    rawUrl = defaultBase + '/modules/cocurricular/pages/student-club-membership.php';
+                } else {
+                    rawUrl = defaultBase + '/modules/cocurricular/pages/student-club-membership.php';
+                }
             }
 
-            const title = notifData.title || 'New Club Announcement';
-            const message = notifData.body || notifData.message || 'A new announcement has been posted.';
+            const defaultTitle = isEvent ? 'New Club Event' : (notifType === 'membership_approved' ? 'Membership Approved' : 'New Club Announcement');
+            const title = notifData.title || defaultTitle;
+            const message = notifData.body || notifData.message || (isEvent ? 'A new club event has been published.' : 'A new announcement has been posted.');
             let clubName = notifData.club_name || '';
             let displayMessage = message;
 
@@ -201,23 +216,38 @@
                 const parts = message.split(' posted a new announcement: ');
                 clubName = parts[0].trim();
                 displayMessage = parts[1].trim();
-            } else if (!clubName && message.includes(' posted a new announcement')) {
-                const parts = message.split(' posted a new announcement');
+            } else if (!clubName && message.includes(' published a new event: ')) {
+                const parts = message.split(' published a new event: ');
                 clubName = parts[0].trim();
-                displayMessage = 'Posted a new announcement.';
+                displayMessage = parts[1].trim();
             }
 
             const safeTitle = escapeHtml(title);
             const safeClub = clubName ? escapeHtml(clubName) : '';
             const safeMessage = escapeHtml(displayMessage);
 
+            let actionBtnLabel = 'View Announcement';
+            if (isEvent) {
+                actionBtnLabel = 'View Event';
+            } else if (notifType === 'membership_approved') {
+                actionBtnLabel = 'Open Workspace';
+            } else if (notifType === 'membership_rejected') {
+                actionBtnLabel = 'View Status';
+            }
+
+            let iconPathSvg = '<path d="M10 5a2 2 0 0 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6" /><path d="M9 17v1a3 3 0 0 0 6 0v-1" />';
+            if (isEvent) {
+                iconPathSvg = '<rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />';
+            } else if (notifType === 'membership_approved') {
+                iconPathSvg = '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />';
+            }
+
             toastEl.innerHTML =
                 '<div class="sms-toast-header">' +
                     '<div class="sms-toast-header-left">' +
                         '<span class="sms-toast-icon-badge" aria-hidden="true">' +
                             '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-                                '<path d="M10 5a2 2 0 0 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6" />' +
-                                '<path d="M9 17v1a3 3 0 0 0 6 0v-1" />' +
+                                iconPathSvg +
                             '</svg>' +
                         '</span>' +
                         '<h6 class="sms-toast-title">' + safeTitle + '</h6>' +
@@ -235,7 +265,7 @@
                             '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />' +
                             '<circle cx="12" cy="12" r="3" />' +
                         '</svg>' +
-                        '<span>View Announcement</span>' +
+                        '<span>' + escapeHtml(actionBtnLabel) + '</span>' +
                     '</button>' +
                 '</div>';
 
@@ -337,8 +367,10 @@
 
                     // Check if already on the club workspace page
                     const isMyClubPage = window.location.pathname.includes('/modules/cocurricular/pages/my-club.php');
-                    if (isMyClubPage && typeof window.cocurricularOpenAnnouncementModal === 'function' && announcementId) {
+                    if (isMyClubPage && notifType === 'announcement_new' && typeof window.cocurricularOpenAnnouncementModal === 'function' && announcementId) {
                         window.cocurricularOpenAnnouncementModal(announcementId, clubId);
+                    } else if (isMyClubPage && notifType === 'event_new' && typeof window.cocurricularOpenEventModal === 'function' && eventId) {
+                        window.cocurricularOpenEventModal(eventId);
                     } else {
                         setTimeout(function () {
                             window.location.href = rawUrl;
@@ -436,22 +468,122 @@
             });
         }
 
-        // Polling fallback listener
+        // Polling fallback listener & toast dispatcher
         window.addEventListener('sms:notifications-updated', function (event) {
             const items = (event.detail && Array.isArray(event.detail.items)) ? event.detail.items : [];
             for (let i = 0; i < items.length; i++) {
                 const item = items[i];
-                if (item.type === 'announcement_new' && item.is_unread) {
+                if (item.is_unread && (item.type === 'announcement_new' || item.type === 'event_new' || item.type === 'membership_approved' || item.type === 'membership_rejected')) {
                     displayAnnouncementToast({
                         notification_id: item.id,
                         related_id: item.related_id,
-                        title: item.label || 'New Club Announcement',
+                        type: item.type,
+                        title: item.label || (item.type === 'event_new' ? 'New Club Event' : 'New Club Announcement'),
                         body: item.body || item.message || '',
-                        url: item.url || ''
+                        url: item.url || '',
+                        destination_url: item.destination_url || item.url || '',
                     });
                 }
             }
         });
+
+        // =========================================================================
+        // Near-Real-Time Resilient Polling Fallback (5-8s interval, visibility-aware)
+        // =========================================================================
+        let pollTimer = null;
+        let isPolling = false;
+        let lastKnownNotifId = 0;
+        const POLL_INTERVAL_MS = 7000;
+
+        // Populate initial notification IDs from existing DOM so initial page load does not toast old records
+        try {
+            const existingLinks = document.querySelectorAll('[data-sms-notification-link][data-notification-id]');
+            existingLinks.forEach(function (el) {
+                const nid = parseInt(el.getAttribute('data-notification-id'), 10);
+                if (nid > lastKnownNotifId) lastKnownNotifId = nid;
+                markToastSeen(nid);
+            });
+        } catch (e) {}
+
+        async function pollForNewNotifications() {
+            if (isPolling) return;
+            // Respect tab visibility: skip polling when hidden
+            if (document.visibilityState === 'hidden') return;
+
+            isPolling = true;
+            try {
+                if (typeof window.SMSRefreshNotifications === 'function') {
+                    await window.SMSRefreshNotifications();
+                } else {
+                    const pollUrl = cocurricularEndpoint + '?unread_only=1' + (lastKnownNotifId > 0 ? ('&since_id=' + lastKnownNotifId) : '');
+                    const res = await fetch(pollUrl, {
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'no-store',
+                        credentials: 'same-origin'
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.success) {
+                            if (typeof data.unread_count !== 'undefined') {
+                                const badges = document.querySelectorAll('.notification-badge, [data-sms-notification-badge]');
+                                badges.forEach(function (badge) {
+                                    badge.textContent = String(data.unread_count);
+                                    if (data.unread_count > 0) {
+                                        badge.classList.remove('d-none');
+                                    } else {
+                                        badge.classList.add('d-none');
+                                    }
+                                });
+                            }
+                            if (data.latest_id && data.latest_id > lastKnownNotifId) {
+                                lastKnownNotifId = data.latest_id;
+                            }
+                            if (Array.isArray(data.notifications)) {
+                                data.notifications.forEach(function (item) {
+                                    if (item.is_unread) {
+                                        displayAnnouncementToast({
+                                            notification_id: item.id,
+                                            related_id: item.related_id,
+                                            type: item.type,
+                                            title: item.label || item.title || 'New Notification',
+                                            body: item.body || item.message || '',
+                                            url: item.url || item.destination_url || '',
+                                            destination_url: item.destination_url || item.url || ''
+                                        });
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+            } catch (errPoll) {
+                // Non-blocking catch
+            } finally {
+                isPolling = false;
+            }
+        }
+
+        function startPollingEngine() {
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = setInterval(pollForNewNotifications, POLL_INTERVAL_MS);
+        }
+
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') {
+                pollForNewNotifications();
+                startPollingEngine();
+            } else {
+                if (pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
+                }
+            }
+        });
+
+        // Settle delay before initiating first background polling cycle
+        setTimeout(function () {
+            startPollingEngine();
+        }, 3000);
 
         // =========================================================================
         // Global Idempotent Auto-Initialization
@@ -569,11 +701,13 @@
                         credentials: 'same-origin',
                         headers: {
                             'Content-Type': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest'
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-Token': config.csrf_token || ''
                         },
                         body: JSON.stringify({
                             fcm_token: token,
-                            device_type: 'web'
+                            device_type: 'web',
+                            csrf_token: config.csrf_token || ''
                         })
                     });
 

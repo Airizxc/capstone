@@ -25,7 +25,7 @@ try {
     }
 
     $roleKey = getCurrentUserRoleKey();
-    if ($roleKey !== 'student' && !smsIsGrantedAdminRole($roleKey)) {
+    if (!in_array($roleKey, ['student', 'faculty', 'adviser', 'staff', 'acad_officer', 'superadmin'], true) && !smsRoleAllowedForModule(['osa', 'staff', 'acad_officer', 'superadmin'], 'cocurricular')) {
         http_response_code(403);
         echo json_encode([
             'success' => false,
@@ -34,13 +34,20 @@ try {
         exit;
     }
 
-    // Handle GET Request — Retrieve notifications & unread count
+    // Handle GET Request — Retrieve notifications & unread count (read-only, no CSRF needed)
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $unreadOnly = !empty($_GET['unread_only']);
+        $sinceId = isset($_GET['since_id']) ? max(0, (int) $_GET['since_id']) : 0;
         $limit = isset($_GET['limit']) ? max(1, min(100, (int) $_GET['limit'])) : 20;
 
         $unreadCount = cocurricularUnreadNotificationCount($userId);
         $payload = cocurricularNotificationPayloadForCurrentUser($limit);
+
+        $latestId = !empty($payload) ? (int) ($payload[0]['id'] ?? 0) : 0;
+
+        if ($sinceId > 0) {
+            $payload = array_values(array_filter($payload, static fn(array $item): bool => ((int) ($item['id'] ?? 0)) > $sinceId));
+        }
 
         if ($unreadOnly) {
             $payload = array_values(array_filter($payload, static fn(array $item): bool => !empty($item['is_unread'])));
@@ -49,6 +56,7 @@ try {
         echo json_encode([
             'success' => true,
             'unread_count' => $unreadCount,
+            'latest_id' => $latestId,
             'count' => count($payload),
             'notifications' => $payload,
         ], JSON_THROW_ON_ERROR);
@@ -67,6 +75,17 @@ try {
         }
         if (empty($data)) {
             $data = $_POST;
+        }
+
+        // Enforce CSRF verification on state-changing operations
+        $submittedToken = $data['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
+        if (!csrfVerify($submittedToken)) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Invalid or missing CSRF token.',
+            ], JSON_THROW_ON_ERROR);
+            exit;
         }
 
         $action = trim((string) ($data['action'] ?? 'mark_read'));

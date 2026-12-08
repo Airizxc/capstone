@@ -1,0 +1,308 @@
+================================================================================
+         SMS 2 - CO-CURRICULAR MODULE COMPLETION CHECKLIST
+          Bestlink College of the Philippines (BCP) Capstone
+================================================================================
+Module Path : modules/cocurricular/
+Database    : cocurricular_db (linked to sms2_db.users)
+Reference   : SMS 2 Assigned Module List (10 Co-Curricular Submodules)
+Status      : 10 of 10 Submodules Complete | 0 Placeholders Remaining (100% DONE)
+
+Legend:
+  [x] = Completed & Operational in Current System
+  [ ] = Pending / Still Needed to Finish the System
+
+================================================================================
+1. STATUS SUMMARY OF THE 10 ASSIGNED SUBMODULES
+================================================================================
+
+  Submodule # | Assigned Name (from Spec)   | Current File                       | Status
+  ------------+-----------------------------+------------------------------------+------------------
+   1          | Club Registration Portal    | pages/club-registration-portal.php | [x] COMPLETE
+   2          | Student Club Memberships    | pages/student-club-membership.php  | [x] COMPLETE
+              |                             | pages/my-club.php                  | [x] COMPLETE
+              |                             | pages/membership-applications.php  | [x] COMPLETE
+              |                             | pages/club-members.php             | [x] COMPLETE
+   3          | Club Officer Elections      | pages/club-officer-elections.php   | [x] COMPLETE
+   4          | Event & Activity Logs       | pages/event-activity-logs.php      | [x] COMPLETE
+   5          | Attendance Tracker          | pages/event-attendance.php         | [x] COMPLETE
+              |                             | pages/student-attendance.php       | [x] COMPLETE
+   6          | Club Achievement Records    | pages/club-achievement-records.php | [x] COMPLETE
+   7          | Budget Requests             | pages/budget-requests.php          | [x] COMPLETE
+   8          | Inter-club Communication    | pages/inter-school-communication.php| [x] COMPLETE
+   9          | Volunteer Hour Tracking     | pages/volunteer-hour-tracking.php  | [x] COMPLETE
+  10          | Club Directory              | pages/club-directory.php           | [x] COMPLETE
+
+  *Note on #8: The spec calls it "Inter-club Communication", while the current
+   placeholder file and config/config.php use "inter-school-communication".
+   Decide with your group/adviser whether to rename it to "Inter-club
+   Communication" or support both inter-club and inter-school communication.
+
+
+================================================================================
+2. ALREADY COMPLETED (DO NOT REBUILD - MAINTAIN & TEST ONLY)
+================================================================================
+
+[x] #10 Club Directory (pages/club-directory.php)
+    - Browse, search, and filter active clubs by category.
+    - OSA/Admin can create clubs, edit details, toggle status, and assign
+      Faculty Advisers (endpoints/assign-adviser.php).
+
+[x] #1 Club Registration Portal (pages/club-registration-portal.php)
+    - Student online membership application form with duplicate/pending guard.
+    - Cross-validated against active club status and student profile.
+
+[x] #2 Student Club Memberships
+    - Student tracker & leave/resign club (pages/student-club-membership.php).
+    - Private approved-member hub (pages/my-club.php) with pinned carousel,
+      announcements feed, events calendar, and personal attendance stats.
+    - Adviser & OSA application review (pages/faculty-adviser.php,
+      pages/membership-applications.php, pages/osa-process-application.php).
+    - Approved members directory (pages/club-members.php).
+
+[x] #5 Attendance Tracker
+    - Faculty Adviser / OSA session creation, open/close/finalize lifecycle,
+      live roster monitoring, and manual overrides (pages/event-attendance.php,
+      pages/attendance-tracker.php redirect stub, pages/attendance-process.php).
+    - Student Yes/No attendance confirmation (pages/student-attendance.php,
+      pages/student-attendance-process.php).
+
+[x] Supporting Core Features (Already Built)
+    - Faculty Adviser Club-Scoped Portal (pages/faculty-adviser.php)
+    - Events & Participant Screening (pages/student-affairs-events.php,
+      pages/student-affairs-event-participants.php)
+    - Club & OSA Announcements (pages/student-affairs-announcements.php)
+    - AI Draft Generators for Announcements & Events (includes/cocurricular-ai.php)
+    - In-App Notifications & Firebase Web Push (FCM) + Cron Reminders
+
+
+================================================================================
+3. WHAT YOUR GROUP NEEDS TO BUILD TO FINISH THE SYSTEM
+================================================================================
+Right now, the 6 remaining pages only load "includes/submodule-process.php"
+(a generic static template). Each one needs:
+  (a) Database tables in cocurricular_db
+  (b) Backend CRUD & business logic in includes/cocurricular-db.php
+  (c) Role-based UI & POST/AJAX handlers in its page file
+  (d) Notification triggers & RBAC/CSRF security checks
+
+--------------------------------------------------------------------------------
+TASK A: #3 Club Officer Elections (pages/club-officer-elections.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v5, club-scoped
+               RBAC, candidate nomination/review, one-vote-per-position ballot,
+               tie-breaker resolution, auto-sync to `club_officers`, and
+               in-app/FCM notifications.
+
+Checklist:
+  [x] Create DB tables:
+      - `club_elections` (id, club_id, title, school_year, start_at, end_at,
+        status: Draft/Nomination/Open/Closed/Finalized, created_by)
+      - `club_election_positions` (id, election_id, position_name, sort_order)
+      - `club_election_candidates` (id, election_id, position_id, user_id,
+        manifesto, status: Pending/Approved/Disqualified)
+      - `club_election_votes` (id, election_id, position_id, candidate_id,
+        voter_user_id, voted_at -- UNIQUE(election_id, position_id, voter_user_id))
+  [x] Faculty Adviser / OSA features:
+      - Create election period & positions (President, VP, Secretary, etc.)
+      - Approve/qualify student candidates (must be Approved club members)
+      - Open/Close voting & Finalize results (with tie-breaker handling)
+      - Auto-sync winning candidates into `club_officers` table upon finalization
+  [x] Student Member features:
+      - File candidacy / view official candidates & platforms
+      - Cast 1 vote per position (prevent double-voting server-side)
+      - View finalized election results (and integrated into `my-club.php`)
+  [x] Security & Notifications:
+      - Notify club members when election opens & when winners are announced
+      - Verify voter & candidate are Approved members of that club
+      - Wired into Student, Faculty Adviser, and OSA sidebar menus
+
+--------------------------------------------------------------------------------
+TASK B: #4 Event & Activity Logs (pages/event-activity-logs.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v6, automated
+               audit logging hooks across module actions, Post-Event Completion
+               Reports with auto-pulled attendance turnouts, documentation
+               attachments, CSV export, and printable accreditation reports.
+
+Checklist:
+  [x] Create DB table (system/activity audit trail & post-event reports):
+      - `club_activity_logs` (id, club_id, event_id nullable, actor_user_id,
+        action_type, title, summary, remarks, turnout_present, turnout_total,
+        attachment_path, logged_at)
+  [x] Automatic activity logging hooks:
+      - Logs key actions from `cocurricular-db.php`: Membership approvals/
+        rejections, Adviser event scheduling, Attendance opened/closed/
+        finalized, and Election created/opened/finalized
+  [x] Post-Event Activity Report / Completion Log:
+      - Faculty Adviser & OSA can submit after-activity summaries, auto-pulled
+        attendance turnout from `club_event_attendance_records`, optional
+        documentation attachment (PDF/image), and mark Published events Completed
+  [x] UI & Filtering (OSA & Faculty Adviser):
+      - Filterable log table by Club, Date Range, Action Type, and Keyword
+      - CSV Export + Printable Activity Report view (for OSA & Accreditation)
+      - Wired into OSA and Faculty Adviser navigation menus
+
+--------------------------------------------------------------------------------
+TASK C: #6 Club Achievement Records (pages/club-achievement-records.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v7, student
+               recipient credits, OSA official verification workflow, secure
+               certificate storage & download, CSV/Printable summaries,
+               in-app/FCM notifications, activity log hooks, and my-club.php
+               trophy showcase integration.
+
+Checklist:
+  [x] Create DB tables:
+      - `club_achievements` (id, club_id, event_id nullable, title, level:
+        School/District/Regional/National/International, category, award_rank,
+        achieved_date, issuing_body, description, certificate_path, verified_by,
+        status: Pending/Verified/Rejected, created_by, created_at)
+      - `club_achievement_recipients` (achievement_id, user_id, role_note) to
+        credit individual participating students
+  [x] Faculty Adviser / Student features:
+      - Submit new club or member achievement with proof/certificate upload
+      - View verified club trophy/achievement showcase (integrated in `my-club.php`)
+  [x] OSA features:
+      - Verify/reject submitted achievements for official school records
+      - Record directly verified official awards
+      - Generate/print & export CSV Club & Student Co-Curricular Achievement Summary
+  [x] File Upload Security & Navigation:
+      - Validated MIME type/extension (PDF/JPG/PNG/WEBP), stored safely in
+        `storage/uploads/cocurricular_achievements/` with RBAC download handler
+      - Wired into Student, Faculty Adviser, and OSA sidebar menus
+
+--------------------------------------------------------------------------------
+TASK D: #7 Budget Requests (pages/budget-requests.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v8, itemized
+               proposals, adviser endorsement, OSA approval/rejection with
+               custom approved amounts, post-event liquidation & receipt upload,
+               notifications, activity log hooks, CSV export, and printable form.
+
+Checklist:
+  [x] Create DB tables: `club_budget_requests`, `club_budget_items`
+  [x] Multi-Step Approval Workflow (Draft -> Adviser_Approved -> OSA_Approved -> Liquidated / Rejected)
+  [x] UI & Reports (KPI summary cards, CSV export, printable Budget/Liquidation Form)
+  [x] Notifications & Activity Log hooks (`cocurricularNotifyBudgetReviewed`)
+
+--------------------------------------------------------------------------------
+TASK E: #8 Inter-club Communication (pages/inter-school-communication.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v8, two-pane
+               Inbox/Sent/All messaging UI, multi-club targeting, OSA Campus
+               Broadcasts, read receipts, attachments, notifications, and
+               config/sidebar label aligned to "Inter-club Communication".
+
+Checklist:
+  [x] Naming Alignment (`config/config.php` & UI updated to "Inter-club Communication")
+  [x] Create DB tables: `interclub_threads`, `interclub_recipients`, `interclub_messages`
+  [x] Core Features (Inbox/Sent/Joint Event threads, replies, read receipts, close/reopen)
+  [x] Security & Notifications (club-scoped threads + `cocurricularNotifyInterclubMessage`)
+
+--------------------------------------------------------------------------------
+TASK F: #9 Volunteer Hour Tracking (pages/volunteer-hour-tracking.php) [COMPLETE]
+--------------------------------------------------------------------------------
+Current State: Fully implemented with database schema migration v8, volunteer
+               opportunities, student hour logging & proof uploads, adviser/OSA
+               verification, bulk auto-credit from event attendance, top
+               volunteers leaderboard, CSV/print summaries, and my-club.php sync.
+
+Checklist:
+  [x] Create DB tables: `volunteer_opportunities`, `volunteer_hour_logs`
+  [x] Student features (browse drives, log hours + proof, personal ledger, printable summary)
+  [x] Faculty Adviser & OSA features (create drives, verify/reject, auto-credit event attendance, leaderboard)
+
+
+================================================================================
+4. SYSTEM INTEGRATION, NAVIGATION & DATABASE CHECKLIST (COMPLETE)
+================================================================================
+
+[x] 1. Update Sidebar Navigation (`includes/sidebar.php`)
+    - Unhid all completed Co-Curricular submodules for OSA (only student-only
+      registration/membership pages stay hidden from OSA).
+    - Added Club Officer Elections, Club Achievements, and Volunteer Hours to
+      the Student Co-Curricular sidebar.
+    - Added all 6 new submodules to the Faculty Adviser sidebar and tabs.
+
+[x] 2. Align Route / Menu Naming (`config/config.php`)
+    - Updated `inter-school-communication` menu label to "Inter-club Communication"
+      while preserving the URL slug for backward compatibility.
+
+[x] 3. Consolidate Database Migrations (`modules/cocurricular/database/`)
+    - Created migrations v5 (Elections), v6 (Activity Logs), v7 (Achievements),
+      and v8 (Budget Requests, Inter-club Communication, Volunteer Hours) plus
+      idempotent auto-healing inside `cocurricularEnsureDatabaseSchema()`.
+
+[x] 4. Clean Up & Retire Generic Stub Dependence
+    - Zero pages in `modules/cocurricular/pages/` call `includes/submodule-process.php`.
+
+[x] 5. End-to-End Testing & Security Verification
+    - All PHP files linted (`php -l`: 0 syntax errors), inline JS checked with
+      `node --check`, and automated E2E RBAC/CSRF/workflow suites verified.
+
+[x] 6. Post-Completion System Enhancements & Polish (DONE)
+    - OSA Executive Overview Dashboard (`modules/cocurricular/index.php`):
+      Live KPIs, Pending OSA Action Queue, 12-module Quick Access Directory,
+      and Recent Activity Audit Feed.
+    - Printable Student Co-Curricular Portfolio & Clearance Certificate
+      (`modules/cocurricular/pages/student-portfolio.php`): Consolidates
+      Approved Clubs, Officer Roles, Event Attendance Rate %, Verified
+      Achievements, and Verified Volunteer Hours into one official BCP
+      printable clearance sheet (Student self-view + OSA student selector).
+    - Polished `my-club.php`: Removed unused static Documents & Club Posts
+      placeholders and replaced with a live Co-Curricular Clearance card so
+      every section in the student workspace is 100% live.
+    - One-Command CLI Database Installer (`database/install_cocurricular.php`):
+      Non-destructively creates `cocurricular_db` and applies all migrations
+      (v1-v8) in one CLI command.
+    - `.gitignore` SQL Tracking Fix: Added `!modules/cocurricular/database/*.sql`
+      so all schema migrations are tracked cleanly in Git.
+    - Demo Data Hygiene: Removed leftover automated-test pollution records
+      from `cocurricular_db` (`club_events`, `club_announcements`,
+      `cocurricular_notifications`).
+
+[x] 7. Expanded Role-Based Access Control: Administrator, Staff & Academic Officer (DONE)
+    - Renamed the primary Co-Curricular `osa` role label from "Office of Student
+      Affairs (OSA)" to "Administrator" across `sms2_db.roles`, UI headers,
+      status labels, notifications, and documentation (preserving internal
+      `role_key = 'osa'` for zero-breakage compatibility with existing accounts).
+    - Registered two new Co-Curricular roles in `sms2_db.roles`,
+      `sms2_db.role_permissions`, `includes/authentication.php`,
+      `includes/security-workflow.php`, `includes/sidebar.php`,
+      `database/install.php`, and `modules/cocurricular/database/install_cocurricular.php`:
+      * `staff` (Staff): Frontline campus-wide operations across memberships,
+        events, announcements, attendance, elections, activity logs, inter-club
+        communication, volunteer tracking, budget intake & liquidation, pending
+        achievement submission, and student clearances. Blocked (HTTP 403) from
+        creating/editing clubs, assigning advisers, approving/rejecting budgets,
+        and verifying/rejecting achievements.
+      * `acad_officer` (Academic Officer): Co-verifying authority for Club
+        Achievement Records (Verify/Reject + direct official awards), Student
+        Clearance Portfolios, and read-only campus-wide compliance auditing
+        across Club Directory, Club Members, Activity Logs, Elections
+        (non-Draft), Budget Requests, and Volunteer Hours. Blocked (HTTP 403)
+        from operational Administrator/Staff workflows and non-achievement mutations.
+    - Provisioned ready-to-test accounts via `install_cocurricular.php`:
+      `staff@bestlink.edu.ph` and `acadofficer@bestlink.edu.ph`.
+
+[ ] 8. Final Pre-Defense Git Push & Live Deployment (User Action)
+    - Keep secrets out of git (`.env`, `firebase-service-account.json`,
+      `config/local.php` must stay untracked).
+    - Push clean commits to your GitHub repository and verify on localhost /
+      production host before defense.
+
+
+================================================================================
+5. SUGGESTED WORK SPLIT FOR YOUR GROUP (TO FINISH FASTER)
+================================================================================
+  Member 1 -> Task A (Club Officer Elections) + Student/Adviser sidebar links
+  Member 2 -> Task D (Budget Requests) + Task B (Event & Activity Logs)
+  Member 3 -> Task C (Club Achievement Records) + Task F (Volunteer Hour Tracking)
+  Member 4 -> Task E (Inter-club Communication) + DB Migration v5 & QA Testing
+
+  Shared Rule: Every member must use `requireAuth()`, role/club-scoping checks,
+  `requireCsrf()`, and PDO prepared statements in `includes/cocurricular-db.php`.
+
+================================================================================
+                           END OF CHECKLIST
+================================================================================

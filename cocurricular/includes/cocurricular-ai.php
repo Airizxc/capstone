@@ -13,11 +13,11 @@ if (file_exists(__DIR__ . '/../config/cocurricular-config.php')) {
 require_once __DIR__ . '/../../../config/config.php';
 
 if (!defined('COCURRICULAR_GEMINI_MODEL')) {
-    define('COCURRICULAR_GEMINI_MODEL', 'gemini-3.6-flash');
+    define('COCURRICULAR_GEMINI_MODEL', 'gemini-flash-lite-latest');
 }
 
 if (!defined('COCURRICULAR_OPENAI_MODEL')) {
-    define('COCURRICULAR_OPENAI_MODEL', 'gpt-4.1');
+    define('COCURRICULAR_OPENAI_MODEL', 'gpt-4o-mini');
 }
 
 /**
@@ -138,6 +138,9 @@ function cocurricularNormalizeAiInput(array $input): array
         'venue' => $truncate($input['venue'] ?? '', 300),
         'audience' => $truncate($input['audience'] ?? '', 300),
         'additional_instructions' => $truncate($input['additional_instructions'] ?? '', 1000),
+        'is_regenerate' => !empty($input['is_regenerate']),
+        'variation' => (int) ($input['variation'] ?? 0),
+        'variation_seed' => (int) ($input['variation_seed'] ?? 0),
     ];
 }
 
@@ -194,6 +197,10 @@ PROMPT;
     if ($normalized['additional_instructions'] !== '') {
         $userPromptParts[] = "Special Instructions / Tone: {$normalized['additional_instructions']}";
     }
+    if (!empty($normalized['is_regenerate'])) {
+        $variationNum = ($normalized['variation'] > 0) ? (int) $normalized['variation'] : 2;
+        $userPromptParts[] = "Draft Regeneration: This is variation #{$variationNum}. Please generate a fresh, distinctly phrased announcement headline and alternate body structure with a compelling, professional tone while strictly adhering to the facts provided.";
+    }
 
     $userPrompt = "Please generate a structured Co-Curricular announcement draft based on the following details:\n\n" . implode("\n", $userPromptParts);
 
@@ -237,10 +244,20 @@ function cocurricularGenerateAnnouncementWithGemini(array $normalized, array $di
 
     [$systemPrompt, $userPrompt] = cocurricularBuildAnnouncementPrompt($normalized);
 
-    $primaryModel = defined('COCURRICULAR_GEMINI_MODEL') ? COCURRICULAR_GEMINI_MODEL : 'gemini-3.6-flash';
+    $primaryModel = defined('COCURRICULAR_GEMINI_MODEL') ? COCURRICULAR_GEMINI_MODEL : 'gemini-flash-lite-latest';
     $modelsToTry = [$primaryModel];
-    if ($primaryModel !== 'gemini-3.5-flash-lite') {
-        $modelsToTry[] = 'gemini-3.5-flash-lite';
+    $fallbackModels = [
+        'gemini-flash-lite-latest',
+        'gemini-3.1-flash-lite',
+        'gemini-flash-latest',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash',
+        'gemini-3.6-flash',
+    ];
+    foreach ($fallbackModels as $fbModel) {
+        if (!in_array($fbModel, $modelsToTry, true)) {
+            $modelsToTry[] = $fbModel;
+        }
     }
 
     $lastHttpCode = 0;
@@ -277,8 +294,8 @@ function cocurricularGenerateAnnouncementWithGemini(array $normalized, array $di
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
                 'x-goog-api-key: ' . $apiKey,
@@ -322,11 +339,16 @@ function cocurricularGenerateAnnouncementWithGemini(array $normalized, array $di
                 'error_type' => $errType . ' (model: ' . $model . ')',
             ]));
 
-            // On temporary spike or unavailable model, try the next flash model
-            if ($httpCode === 503 || $httpCode === 404) {
+            // On 429 rate limit or quota exceeded, do not retry another model with same key — failover immediately
+            if ($httpCode === 429) {
+                break;
+            }
+
+            // On temporary spike, model error, or unavailable model, try the next model candidate
+            if ($httpCode === 503 || $httpCode === 404 || $httpCode === 400) {
                 continue;
             }
-            break;
+            continue;
         }
 
         try {
@@ -478,8 +500,8 @@ function cocurricularGenerateAnnouncementWithOpenAi(array $normalized, array $di
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_CONNECTTIMEOUT => 6,
         CURLOPT_HTTPHEADER => [
             'Content-Type: application/json',
             'Authorization: Bearer ' . $apiKey,
@@ -689,6 +711,7 @@ function cocurricularGenerateAnnouncementDraft(array $input, array $diagnosticCo
 /**
  * Synthesizes a high-quality, professional academic announcement draft from structured inputs
  * when external AI providers are unreachable, rate-limited, or out-of-credits.
+ * Provides rotating, distinct, high-quality variations upon regeneration.
  */
 function cocurricularSynthesizeAnnouncementDraft(array $normalized): array
 {
@@ -702,62 +725,221 @@ function cocurricularSynthesizeAnnouncementDraft(array $normalized): array
     $audience = $normalized['audience'] !== '' ? $normalized['audience'] : 'All club members';
     $tone = $normalized['additional_instructions'] !== '' ? strtolower($normalized['additional_instructions']) : 'professional';
 
-    // Formulate a crisp headline
-    if ($eventName !== '') {
-        $title = "Official Notice: {$eventName} — {$clubName}";
-    } elseif ($normalized['title'] !== '') {
-        $title = $normalized['title'];
-    } elseif (stripos($topic, 'Notice') !== false || stripos($topic, 'Announcement') !== false) {
-        $title = $topic;
-    } else {
-        $title = "Notice of {$topic} — {$clubName}";
+    $isRegen = !empty($normalized['is_regenerate']);
+    $variation = (int) ($normalized['variation'] ?? 0);
+    $seed = (int) ($normalized['variation_seed'] ?? 0);
+
+    // Clean topic from nested prefixes if prior title was passed back during regeneration
+    $cleanTopic = $topic;
+    if ($clubName !== '') {
+        $cleanTopic = preg_replace('/\s*[-—|]\s*' . preg_quote($clubName, '/') . '$/i', '', $cleanTopic);
+    }
+    $cleanTopic = preg_replace('/^(Official Notice:\s*|Notice of\s*|Invitation:\s*|Advisory:\s*|Special (?:Announcement|Update):\s*|Upcoming Activity:\s*|Important Club Bulletin:\s*|Activity Advisory:\s*)/i', '', trim($cleanTopic));
+    $cleanTopic = trim($cleanTopic);
+    if ($cleanTopic === '') {
+        $cleanTopic = $topic;
     }
 
-    // Build structured body text
+    if ($variation > 0) {
+        $varIndex = (($variation - 1) % 3) + 1;
+    } elseif ($isRegen) {
+        $varIndex = ($seed > 0) ? (($seed % 3) + 1) : mt_rand(1, 3);
+    } else {
+        $varIndex = 0;
+    }
+
     $lines = [];
-    if (str_contains($tone, 'engaging') || str_contains($tone, 'welcoming')) {
-        $lines[] = "Greetings, members and friends of {$clubName}!";
-        $lines[] = "";
-        $lines[] = "We are pleased to invite you to our upcoming {$topic}.";
-    } elseif (str_contains($tone, 'urgent') || str_contains($tone, 'reminder')) {
-        $lines[] = "IMPORTANT NOTICE FOR ALL MEMBERS — {$clubName}";
-        $lines[] = "";
-        $lines[] = "Please be advised of an urgent schedule and announcement regarding {$topic}:";
-    } else {
-        $lines[] = "Dear Members of {$clubName},";
-        $lines[] = "";
-        $lines[] = "Please be informed of the upcoming {$topic} organized by {$clubName}.";
+
+    switch ($varIndex) {
+        case 1:
+            // Variation 1: Engagement & Community Action Focus
+            if ($eventName !== '') {
+                $title = "Join Us: {$eventName} — {$clubName}";
+            } else {
+                $title = "Upcoming Activity: {$cleanTopic} — {$clubName}";
+            }
+
+            if (str_contains($tone, 'urgent') || str_contains($tone, 'reminder')) {
+                $lines[] = "Attention {$clubName} Community!";
+                $lines[] = "";
+                $lines[] = "This is an important reminder to take part in our upcoming {$topic}. Your prompt attendance and engagement are highly appreciated.";
+            } else {
+                $lines[] = "Greetings, Leaders and Members of {$clubName}!";
+                $lines[] = "";
+                $lines[] = "We are pleased to invite you to participate in our upcoming {$topic}. This activity is organized to foster active student engagement and collaborative learning within {$clubName}.";
+            }
+
+            if ($details !== '') {
+                $lines[] = "";
+                $lines[] = "Event Highlights & Participation Info:";
+                $lines[] = $details;
+            }
+
+            $meta = [];
+            if ($date !== '') $meta[] = "• Scheduled Date: {$date}";
+            if ($time !== '') $meta[] = "• Time: {$time}";
+            if ($venue !== '') $meta[] = "• Location: {$venue}";
+            if ($audience !== '') $meta[] = "• Target Participants: {$audience}";
+
+            if (!empty($meta)) {
+                $lines[] = "";
+                $lines[] = "Schedule & Activity Overview:";
+                foreach ($meta as $m) {
+                    $lines[] = $m;
+                }
+            }
+
+            $lines[] = "";
+            $lines[] = "Mark your calendars and take advantage of this opportunity to connect and participate. We look forward to seeing everyone there!";
+            $lines[] = "";
+            $lines[] = "In student service and development,";
+            $lines[] = "Faculty Advisory Council & Executive Officers";
+            $lines[] = $clubName;
+
+            $summary = "Invitation and activity details for {$topic} — {$clubName}.";
+            break;
+
+        case 2:
+            // Variation 2: Executive Advisory & Operational Bulletin
+            if ($eventName !== '') {
+                $title = "Activity Advisory: {$eventName} | {$clubName}";
+            } else {
+                $title = "Important Club Bulletin: {$cleanTopic} — {$clubName}";
+            }
+
+            $lines[] = "Attention: All Members and Student Leaders of {$clubName},";
+            $lines[] = "";
+            $lines[] = "Please review this official operational advisory concerning {$topic}. Kindly note the important arrangements and schedules outlined below for your guidance.";
+
+            if ($details !== '') {
+                $lines[] = "";
+                $lines[] = "Scope of Activity & Guidelines:";
+                $lines[] = $details;
+            }
+
+            $meta = [];
+            if ($date !== '') $meta[] = "• Activity Date: {$date}";
+            if ($time !== '') $meta[] = "• Session Time: {$time}";
+            if ($venue !== '') $meta[] = "• Venue / Platform: {$venue}";
+            if ($audience !== '') $meta[] = "• Expected Attendees: {$audience}";
+
+            if (!empty($meta)) {
+                $lines[] = "";
+                $lines[] = "Logistics & Attendance Requirements:";
+                foreach ($meta as $m) {
+                    $lines[] = $m;
+                }
+            }
+
+            $lines[] = "";
+            $lines[] = "Strict compliance with event schedules and campus guidelines is requested. For questions or clarifications, please coordinate with the club secretariat.";
+            $lines[] = "";
+            $lines[] = "Respectfully,";
+            $lines[] = "Office of the Faculty Adviser";
+            $lines[] = $clubName;
+
+            $summary = "Logistical advisory and attendance details for {$topic} ({$clubName}).";
+            break;
+
+        case 3:
+            // Variation 3: Campus Community & Academic Development Focus
+            if ($eventName !== '') {
+                $title = "Special Announcement: {$eventName} — {$clubName}";
+            } else {
+                $title = "Special Announcement: {$cleanTopic} | {$clubName}";
+            }
+
+            $lines[] = "Warm Greetings to the BCP Community and {$clubName} Members!";
+            $lines[] = "";
+            $lines[] = "In our continuous effort to champion student excellence and organizational growth, {$clubName} is proud to announce our forthcoming activity on {$topic}.";
+
+            if ($details !== '') {
+                $lines[] = "";
+                $lines[] = "Key Activity Information & Mechanics:";
+                $lines[] = $details;
+            }
+
+            $meta = [];
+            if ($date !== '') $meta[] = "• Date: {$date}";
+            if ($time !== '') $meta[] = "• Time Schedule: {$time}";
+            if ($venue !== '') $meta[] = "• Designated Venue: {$venue}";
+            if ($audience !== '') $meta[] = "• Eligible Audience: {$audience}";
+
+            if (!empty($meta)) {
+                $lines[] = "";
+                $lines[] = "Schedule & Venue Coordination:";
+                foreach ($meta as $m) {
+                    $lines[] = $m;
+                }
+            }
+
+            $lines[] = "";
+            $lines[] = "We look forward to your active presence and support. Let us continue striving for excellence in all our co-curricular endeavors.";
+            $lines[] = "";
+            $lines[] = "Sincerely,";
+            $lines[] = "Faculty Adviser & Club Leadership";
+            $lines[] = $clubName;
+
+            $summary = "Special community announcement regarding {$topic} organized by {$clubName}.";
+            break;
+
+        case 0:
+        default:
+            // Variation 0: Standard Formal Academic Notice (Initial Generation)
+            if ($eventName !== '') {
+                $title = "Official Notice: {$eventName} — {$clubName}";
+            } elseif (stripos($cleanTopic, 'Notice') !== false || stripos($cleanTopic, 'Announcement') !== false) {
+                $title = "{$cleanTopic} — {$clubName}";
+            } else {
+                $title = "Notice of {$cleanTopic} — {$clubName}";
+            }
+
+            if (str_contains($tone, 'engaging') || str_contains($tone, 'welcoming')) {
+                $lines[] = "Greetings, members and friends of {$clubName}!";
+                $lines[] = "";
+                $lines[] = "We are pleased to invite you to our upcoming {$topic}.";
+            } elseif (str_contains($tone, 'urgent') || str_contains($tone, 'reminder')) {
+                $lines[] = "IMPORTANT NOTICE FOR ALL MEMBERS — {$clubName}";
+                $lines[] = "";
+                $lines[] = "Please be advised of an urgent schedule and announcement regarding {$topic}:";
+            } else {
+                $lines[] = "Dear Members of {$clubName},";
+                $lines[] = "";
+                $lines[] = "Please be informed of the upcoming {$topic} organized by {$clubName}.";
+            }
+
+            if ($details !== '') {
+                $lines[] = "";
+                $lines[] = "Activity Outline & Key Points:";
+                $lines[] = $details;
+            }
+
+            $meta = [];
+            if ($date !== '') $meta[] = "• Date: {$date}";
+            if ($time !== '') $meta[] = "• Time: {$time}";
+            if ($venue !== '') $meta[] = "• Venue / Location: {$venue}";
+            if ($audience !== '') $meta[] = "• Target Audience: {$audience}";
+
+            if (!empty($meta)) {
+                $lines[] = "";
+                $lines[] = "Schedule & Attendance Details:";
+                foreach ($meta as $m) {
+                    $lines[] = $m;
+                }
+            }
+
+            $lines[] = "";
+            $lines[] = "Please mark your calendars and be guided accordingly. For any inquiries, please coordinate with the club officers or faculty adviser.";
+            $lines[] = "";
+            $lines[] = "Best regards,";
+            $lines[] = "Office of the Faculty Adviser";
+            $lines[] = $clubName;
+
+            $summary = "Official notice regarding {$topic} for {$clubName}.";
+            break;
     }
-
-    if ($details !== '') {
-        $lines[] = "";
-        $lines[] = "Activity Outline & Key Points:";
-        $lines[] = $details;
-    }
-
-    $meta = [];
-    if ($date !== '') $meta[] = "• Date: {$date}";
-    if ($time !== '') $meta[] = "• Time: {$time}";
-    if ($venue !== '') $meta[] = "• Venue / Location: {$venue}";
-    if ($audience !== '') $meta[] = "• Target Audience: {$audience}";
-
-    if (!empty($meta)) {
-        $lines[] = "";
-        $lines[] = "Schedule & Attendance Details:";
-        foreach ($meta as $m) {
-            $lines[] = $m;
-        }
-    }
-
-    $lines[] = "";
-    $lines[] = "Please mark your calendars and be guided accordingly. For any inquiries, please coordinate with the club officers or faculty adviser.";
-    $lines[] = "";
-    $lines[] = "Best regards,";
-    $lines[] = "Office of the Faculty Adviser";
-    $lines[] = $clubName;
 
     $content = implode("\n", $lines);
-    $summary = "Official notice regarding {$topic} for {$clubName}.";
 
     $draftPayload = [
         'title' => $title,
@@ -773,6 +955,7 @@ function cocurricularSynthesizeAnnouncementDraft(array $normalized): array
         'source' => 'local',
         'provider' => 'local',
         'fallback_used' => true,
+        'variation' => $varIndex,
         'generated_at' => date('Y-m-d H:i:s'),
     ];
 }
@@ -863,10 +1046,20 @@ function cocurricularGenerateEventDescriptionWithGemini(array $input, array $dia
 
     [$systemPrompt, $userPrompt] = cocurricularBuildEventDescriptionPrompt($input);
 
-    $primaryModel = defined('COCURRICULAR_GEMINI_MODEL') ? COCURRICULAR_GEMINI_MODEL : 'gemini-3.6-flash';
+    $primaryModel = defined('COCURRICULAR_GEMINI_MODEL') ? COCURRICULAR_GEMINI_MODEL : 'gemini-flash-lite-latest';
     $modelsToTry = [$primaryModel];
-    if ($primaryModel !== 'gemini-3.5-flash-lite') {
-        $modelsToTry[] = 'gemini-3.5-flash-lite';
+    $fallbackModels = [
+        'gemini-flash-lite-latest',
+        'gemini-3.1-flash-lite',
+        'gemini-flash-latest',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash',
+        'gemini-3.6-flash',
+    ];
+    foreach ($fallbackModels as $fbModel) {
+        if (!in_array($fbModel, $modelsToTry, true)) {
+            $modelsToTry[] = $fbModel;
+        }
     }
 
     $lastHttpCode = 0;
@@ -903,8 +1096,8 @@ function cocurricularGenerateEventDescriptionWithGemini(array $input, array $dia
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json; charset=utf-8',
                 'x-goog-api-key: ' . $apiKey,
@@ -926,6 +1119,9 @@ function cocurricularGenerateEventDescriptionWithGemini(array $input, array $dia
 
         if ($httpCode !== 200) {
             $lastErrType = ($httpCode === 429) ? 'rate_limit_exceeded' : 'http_error_' . $httpCode;
+            if ($httpCode === 429) {
+                break;
+            }
             continue;
         }
 
@@ -1000,7 +1196,7 @@ function cocurricularGenerateEventDescriptionWithOpenAi(array $input, array $dia
     }
 
     [$systemPrompt, $userPrompt] = cocurricularBuildEventDescriptionPrompt($input);
-    $model = defined('COCURRICULAR_OPENAI_MODEL') ? COCURRICULAR_OPENAI_MODEL : 'gpt-4.1';
+    $model = defined('COCURRICULAR_OPENAI_MODEL') ? COCURRICULAR_OPENAI_MODEL : 'gpt-4o-mini';
 
     $payload = [
         'model' => $model,

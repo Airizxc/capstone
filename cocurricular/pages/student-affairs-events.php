@@ -1,11 +1,12 @@
 <?php
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../includes/authentication.php';
+require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../../../includes/uploads.php';
 require_once __DIR__ . '/../includes/cocurricular-db.php';
 
 requireAuth();
-if (getCurrentUserRoleKey() !== 'osa' || !userCanAccessModule('cocurricular')) {
+if (!smsRoleAllowedForModule(['osa', 'staff'], 'cocurricular')) {
     http_response_code(403);
     exit('Unauthorized');
 }
@@ -34,6 +35,7 @@ $clubs = cocurricularFetchClubs();
 $summary = cocurricularGetEventSummaryCounts();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireCsrf($_POST['csrf_token'] ?? null);
     $action = (string) ($_POST['action'] ?? '');
     $eventId = (int) ($_POST['event_id'] ?? 0);
     $clubId = (int) ($_POST['club_id'] ?? 0);
@@ -200,25 +202,39 @@ $events = cocurricularFetchEventsForManagement($search, $filterClubId, $filterSt
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 renderBreadcrumbs($breadcrumbs);
 ?>
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css?v=17" rel="stylesheet">
 
-<div class="d-flex justify-content-between align-items-center gap-3 mb-3 flex-wrap">
-    <div>
-        <h1 class="h4 mb-1">Events & Activities</h1>
-        <p class="text-muted mb-0">Manage official club events and activities for Student Affairs.</p>
+<div class="cc-page">
+<?php cocurricularRenderSubnav('overview'); ?>
+
+<header class="cc-hero">
+    <div class="cc-hero-inner">
+        <div class="cc-hero-copy">
+            <div class="cc-hero-eyebrow">
+                <i class="fas fa-calendar-alt"></i> Co-Curricular &middot; Event Operations
+            </div>
+            <h1 class="cc-hero-title">Events &amp; Activities</h1>
+            <p class="cc-hero-subtitle">Schedule, publish, and manage official club events and institutional student activities across campus.</p>
+        </div>
+        <div class="cc-hero-actions">
+            <button type="button" class="cc-btn-gold" data-bs-toggle="modal" data-bs-target="#eventModal" data-mode="create">
+                <i class="fas fa-plus-circle"></i> Create Event
+            </button>
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-event-participants.php" class="cc-btn-glass">
+                <i class="fas fa-user-check"></i> Participants
+            </a>
+        </div>
     </div>
-    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#eventModal" data-mode="create">
-        <i class="fas fa-plus me-1"></i>Create Event
-    </button>
-</div>
+</header>
 
 <?php if ($notice !== ''): ?>
-    <div class="alert alert-success"><?= htmlspecialchars($notice) ?></div>
+    <div class="alert alert-success cc-alert mb-4"><?= htmlspecialchars($notice) ?></div>
 <?php endif; ?>
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-danger">
+    <div class="alert alert-danger cc-alert mb-4">
         <ul class="mb-0">
             <?php foreach ($errors as $error): ?>
                 <li><?= htmlspecialchars($error) ?></li>
@@ -227,92 +243,92 @@ renderBreadcrumbs($breadcrumbs);
     </div>
 <?php endif; ?>
 
-<div class="row g-3 mb-4">
-    <div class="col-md-6 col-xl-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <div class="text-muted small text-uppercase">Total Events</div>
-                <div class="display-6 fw-bold mt-2"><?= (int) ($summary['total'] ?? 0) ?></div>
-            </div>
+<div class="cc-kpi-grid">
+    <div class="cc-kpi-card tone-primary">
+        <div class="cc-kpi-body">
+            <div class="cc-kpi-label">Total Events</div>
+            <div class="cc-kpi-value"><?= (int) ($summary['total'] ?? 0) ?></div>
+            <div class="cc-kpi-sub"><?= (int) ($summary['upcoming'] ?? 0) ?> upcoming scheduled</div>
         </div>
+        <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-calendar"></i></div>
     </div>
-    <div class="col-md-6 col-xl-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <div class="text-muted small text-uppercase">Upcoming</div>
-                <div class="display-6 fw-bold mt-2"><?= (int) ($summary['upcoming'] ?? 0) ?></div>
-            </div>
+    <div class="cc-kpi-card tone-success">
+        <div class="cc-kpi-body">
+            <div class="cc-kpi-label">Published</div>
+            <div class="cc-kpi-value"><?= (int) ($summary['published'] ?? 0) ?></div>
+            <div class="cc-kpi-sub">Visible to club members</div>
         </div>
+        <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-check-circle"></i></div>
     </div>
-    <div class="col-md-6 col-xl-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <div class="text-muted small text-uppercase">Published</div>
-                <div class="display-6 fw-bold mt-2"><?= (int) ($summary['published'] ?? 0) ?></div>
-            </div>
+    <div class="cc-kpi-card tone-warning">
+        <div class="cc-kpi-body">
+            <div class="cc-kpi-label">Draft</div>
+            <div class="cc-kpi-value"><?= (int) ($summary['draft'] ?? 0) ?></div>
+            <div class="cc-kpi-sub">In preparation</div>
         </div>
+        <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-pen"></i></div>
     </div>
-    <div class="col-md-6 col-xl-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <div class="text-muted small text-uppercase">Draft</div>
-                <div class="display-6 fw-bold mt-2"><?= (int) ($summary['draft'] ?? 0) ?></div>
-            </div>
+    <div class="cc-kpi-card tone-info">
+        <div class="cc-kpi-body">
+            <div class="cc-kpi-label">Completed</div>
+            <div class="cc-kpi-value"><?= (int) ($summary['completed'] ?? 0) ?></div>
+            <div class="cc-kpi-sub">Concluded activities</div>
         </div>
-    </div>
-    <div class="col-md-6 col-xl-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <div class="text-muted small text-uppercase">Completed</div>
-                <div class="display-6 fw-bold mt-2"><?= (int) ($summary['completed'] ?? 0) ?></div>
-            </div>
-        </div>
+        <div class="cc-kpi-icon" aria-hidden="true"><i class="fas fa-flag-checkered"></i></div>
     </div>
 </div>
 
-<section class="card">
-    <div class="card-body">
-        <form method="get" class="row g-3 align-items-end">
-            <div class="col-md-5">
-                <label class="form-label" for="eventSearch">Search</label>
-                <input id="eventSearch" name="search" type="search" class="form-control" value="<?= htmlspecialchars($search, ENT_QUOTES) ?>" placeholder="Event title, type, venue, club">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label" for="filterClubId">Club</label>
-                <select id="filterClubId" name="club_id" class="form-select">
-                    <option value="">All clubs</option>
-                    <?php foreach ($clubs as $club): ?>
-                        <option value="<?= (int) $club['id'] ?>"<?= $filterClubId === (int) $club['id'] ? ' selected' : '' ?>><?= htmlspecialchars($club['club_name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label" for="filterStatus">Status</label>
-                <select id="filterStatus" name="status" class="form-select">
-                    <option value="">All statuses</option>
-                    <?php foreach (['Draft', 'Published', 'Completed', 'Cancelled'] as $statusOption): ?>
-                        <option value="<?= htmlspecialchars($statusOption, ENT_QUOTES) ?>"<?= $filterStatus === $statusOption ? ' selected' : '' ?>><?= htmlspecialchars($statusOption) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-2 d-flex gap-2">
-                <button type="submit" class="btn btn-outline-primary w-100">Filter</button>
-                <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="btn btn-outline-secondary">Reset</a>
-            </div>
-        </form>
-    </div>
+<section class="cc-filter-bar">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label" for="eventSearch">Search Events</label>
+            <input id="eventSearch" name="search" type="search" class="form-control" value="<?= htmlspecialchars($search, ENT_QUOTES) ?>" placeholder="Event title, type, venue, club">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="filterClubId">Club</label>
+            <select id="filterClubId" name="club_id" class="form-select">
+                <option value="">All clubs</option>
+                <?php foreach ($clubs as $club): ?>
+                    <option value="<?= (int) $club['id'] ?>"<?= $filterClubId === (int) $club['id'] ? ' selected' : '' ?>><?= htmlspecialchars($club['club_name']) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label" for="filterStatus">Status</label>
+            <select id="filterStatus" name="status" class="form-select">
+                <option value="">All statuses</option>
+                <?php foreach (['Draft', 'Published', 'Completed', 'Cancelled'] as $statusOption): ?>
+                    <option value="<?= htmlspecialchars($statusOption, ENT_QUOTES) ?>"<?= $filterStatus === $statusOption ? ' selected' : '' ?>><?= htmlspecialchars($statusOption) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1" style="min-height:38px;">Filter</button>
+            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center" style="min-height:38px;">Reset</a>
+        </div>
+    </form>
 </section>
 
-<section class="card mt-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h2 class="h5 mb-0">Event List</h2>
+<section class="cc-card mt-3">
+    <div class="cc-card-header">
+        <div>
+            <h2 class="cc-card-title"><i class="fas fa-list text-primary"></i> Event List</h2>
+            <p class="cc-card-subtitle">Manage event schedules, AI announcements, and publication status.</p>
+        </div>
+        <span class="cc-badge cc-badge-primary"><?= count($events) ?> event<?= count($events) === 1 ? '' : 's' ?></span>
     </div>
-    <div class="card-body">
+    <div class="cc-card-body p-0">
         <?php if (empty($events)): ?>
-            <div class="alert alert-info mb-0">No events match the current filters.</div>
+            <div class="p-4">
+                <div class="cc-empty border-0">
+                    <div class="cc-empty-icon"><i class="fas fa-calendar-times"></i></div>
+                    <h3 class="cc-empty-title">No Events Found</h3>
+                    <p class="cc-empty-text mb-0">No events match the current filters.</p>
+                </div>
+            </div>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
+                <table class="cc-table" data-cc-paginate="1" data-cc-page-size="12">
                     <thead>
                         <tr>
                             <th>Event</th>
@@ -322,7 +338,7 @@ renderBreadcrumbs($breadcrumbs);
                             <th>Time</th>
                             <th>Venue</th>
                             <th>Status</th>
-                            <th>Actions</th>
+                            <th class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -355,10 +371,18 @@ renderBreadcrumbs($breadcrumbs);
                                         echo $statusClass;
                                     ?>"><?= htmlspecialchars($event['status']) ?></span>
                                 </td>
-                                <td>
-                                    <div class="d-flex flex-wrap gap-2">
-                                        <a href="<?= BASE_URL ?>/modules/cocurricular/pages/event-image.php?club_id=<?= (int) $event['club_id'] ?>&event_id=<?= (int) $event['id'] ?>" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">View</a>
-                                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#eventModal" data-mode="edit"
+                                <td class="text-end event-actions-cell">
+                                    <div class="cocurricular-table-actions justify-content-end">
+                                        <?php if (!empty($event['image_path'])): ?>
+                                            <a href="<?= BASE_URL ?>/modules/cocurricular/pages/event-image.php?club_id=<?= (int) $event['club_id'] ?>&event_id=<?= (int) $event['id'] ?>"
+                                               class="btn btn-outline-secondary cocurricular-icon-btn"
+                                               target="_blank" rel="noopener"
+                                               aria-label="View Event Image"
+                                               title="View Event Image">
+                                                <i class="fas fa-image" aria-hidden="true"></i>
+                                            </a>
+                                        <?php endif; ?>
+                                        <button type="button" class="btn btn-outline-primary cocurricular-icon-btn" data-bs-toggle="modal" data-bs-target="#eventModal" data-mode="edit"
                                                 data-id="<?= (int) $event['id'] ?>"
                                                 data-club-id="<?= (int) $event['club_id'] ?>"
                                                 data-title="<?= htmlspecialchars($event['title'], ENT_QUOTES) ?>"
@@ -370,40 +394,57 @@ renderBreadcrumbs($breadcrumbs);
                                                 data-venue="<?= htmlspecialchars((string) $event['venue'], ENT_QUOTES) ?>"
                                                 data-status="<?= htmlspecialchars($event['status'], ENT_QUOTES) ?>"
                                                 data-is-pinned="<?= !empty($event['is_pinned']) ? '1' : '0' ?>"
-                                                data-image-url="<?= htmlspecialchars(!empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . (int) $event['club_id'] . '&event_id=' . (int) $event['id'] : '', ENT_QUOTES) ?>">
-                                            Edit
+                                                data-image-url="<?= htmlspecialchars(!empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . (int) $event['club_id'] . '&event_id=' . (int) $event['id'] : '', ENT_QUOTES) ?>"
+                                                aria-label="Edit Event Details"
+                                                title="Edit Event Details">
+                                            <i class="fas fa-edit" aria-hidden="true"></i>
                                         </button>
-                                        <button type="button" class="btn btn-sm btn-outline-info generate-event-ai-btn" data-event-id="<?= (int) $event['id'] ?>" title="Generate Announcement Draft with AI">
-                                            <i class="fas fa-magic me-1"></i>Generate Announcement
+                                        <button type="button" class="btn btn-outline-info cocurricular-icon-btn generate-event-ai-btn"
+                                                data-event-id="<?= (int) $event['id'] ?>"
+                                                aria-label="Generate Announcement Draft with AI"
+                                                title="Generate Announcement Draft with AI">
+                                            <i class="fas fa-magic" aria-hidden="true"></i>
                                         </button>
                                         <?php if ($event['status'] !== 'Published'): ?>
                                             <form method="post" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="d-inline" onsubmit="return confirm('Publish this event?');">
+                                                <?= csrfField() ?>
                                                 <input type="hidden" name="action" value="status">
                                                 <input type="hidden" name="event_id" value="<?= (int) $event['id'] ?>">
                                                 <input type="hidden" name="new_status" value="Published">
-                                                <button type="submit" class="btn btn-sm btn-success">Publish</button>
+                                                <button type="submit" class="btn btn-outline-success cocurricular-icon-btn" aria-label="Publish Event" title="Publish Event">
+                                                    <i class="fas fa-calendar-check" aria-hidden="true"></i>
+                                                </button>
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($event['status'] !== 'Completed'): ?>
                                             <form method="post" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="d-inline" onsubmit="return confirm('Mark this event as completed?');">
+                                                <?= csrfField() ?>
                                                 <input type="hidden" name="action" value="status">
                                                 <input type="hidden" name="event_id" value="<?= (int) $event['id'] ?>">
                                                 <input type="hidden" name="new_status" value="Completed">
-                                                <button type="submit" class="btn btn-sm btn-info text-dark">Complete</button>
+                                                <button type="submit" class="btn btn-outline-info cocurricular-icon-btn" aria-label="Mark Event Completed" title="Mark Event Completed">
+                                                    <i class="fas fa-check-circle" aria-hidden="true"></i>
+                                                </button>
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($event['status'] !== 'Cancelled'): ?>
                                             <form method="post" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="d-inline" onsubmit="return confirm('Cancel this event?');">
+                                                <?= csrfField() ?>
                                                 <input type="hidden" name="action" value="status">
                                                 <input type="hidden" name="event_id" value="<?= (int) $event['id'] ?>">
                                                 <input type="hidden" name="new_status" value="Cancelled">
-                                                <button type="submit" class="btn btn-sm btn-warning text-dark">Cancel</button>
+                                                <button type="submit" class="btn btn-outline-warning cocurricular-icon-btn" aria-label="Cancel Event" title="Cancel Event">
+                                                    <i class="fas fa-ban" aria-hidden="true"></i>
+                                                </button>
                                             </form>
                                         <?php endif; ?>
                                         <form method="post" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php" class="d-inline" onsubmit="return confirm('Delete this event?');">
+                                            <?= csrfField() ?>
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="event_id" value="<?= (int) $event['id'] ?>">
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            <button type="submit" class="btn btn-outline-danger cocurricular-icon-btn" aria-label="Delete Event" title="Delete Event">
+                                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                                            </button>
                                         </form>
                                     </div>
                                 </td>
@@ -456,6 +497,7 @@ renderBreadcrumbs($breadcrumbs);
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <form method="post" enctype="multipart/form-data" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-events.php">
+                <?= csrfField() ?>
                 <div class="modal-header">
                     <h2 class="modal-title h5 mb-0" id="eventModalLabel">Event</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -605,6 +647,50 @@ renderBreadcrumbs($breadcrumbs);
             removeWrap.classList.add('d-none');
         }
     });
+
+    document.querySelectorAll('.generate-event-ai-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var eventId = btn.getAttribute('data-event-id');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Generating...';
+            fetch('<?= BASE_URL ?>/modules/cocurricular/endpoints/generate-event-announcement.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': '<?= e(csrfToken()) ?>'
+                },
+                body: JSON.stringify({
+                    event_id: parseInt(eventId, 10),
+                    csrf_token: '<?= e(csrfToken()) ?>'
+                })
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-magic me-1"></i>Generate Announcement';
+                if (data.success && data.draft) {
+                    document.getElementById('eventAiDraftTitle').value = data.draft.title || '';
+                    document.getElementById('eventAiDraftContent').value = data.draft.content || '';
+                    var openBtn = document.getElementById('eventAiOpenDraftBtn');
+                    if (openBtn) {
+                        openBtn.href = '<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-announcements.php?club_id=' + encodeURIComponent(data.club_id || '') + '&ai_draft=1&title=' + encodeURIComponent(data.draft.title || '') + '&content=' + encodeURIComponent(data.draft.content || '');
+                    }
+                    var aiModal = new bootstrap.Modal(document.getElementById('eventAiDraftModal'));
+                    aiModal.show();
+                } else {
+                    alert(data.message || data.error || 'Failed to generate draft.');
+                }
+            })
+            .catch(function (err) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-magic me-1"></i>Generate Announcement';
+                alert('Error generating announcement draft.');
+            });
+        });
+    });
 })();
 </script>
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

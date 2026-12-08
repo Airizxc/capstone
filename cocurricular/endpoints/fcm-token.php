@@ -48,6 +48,17 @@ try {
         $data = $_POST;
     }
 
+    // Enforce CSRF verification
+    $submittedToken = $data['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
+    if (!csrfVerify($submittedToken)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Invalid or missing CSRF token.',
+        ], JSON_THROW_ON_ERROR);
+        exit;
+    }
+
     $fcmToken = trim((string) ($data['fcm_token'] ?? $data['token'] ?? ''));
     $deviceType = trim((string) ($data['device_type'] ?? 'web'));
     $userAgent = trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));

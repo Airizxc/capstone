@@ -4,8 +4,11 @@
  * Module: Co-Curricular
  */
 require_once __DIR__ . '/../../../config/config.php';
+require_once __DIR__ . '/../../../includes/authentication.php';
+require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../includes/cocurricular-db.php';
 
+requireAuth();
 if (getCurrentUserRoleKey() !== 'student') {
     header('Location: ' . BASE_URL . '/dashboard/index.php');
     exit;
@@ -46,19 +49,39 @@ if (!$userId || !$club || !$membership) {
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'leave_club') {
+    requireCsrf($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+    $resignResult = cocurricularResignMembership($clubId, (int) $userId);
+    if ($resignResult['success']) {
+        $_SESSION['flash_success'] = 'You have successfully resigned from ' . htmlspecialchars((string) $club['club_name']) . '.';
+        header('Location: ' . BASE_URL . '/modules/cocurricular/pages/student-club-membership.php');
+        exit;
+    }
+    $notice = (string) $resignResult['message'];
+    $noticeType = 'danger';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'register_event_interest') {
+    requireCsrf($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
     header('Content-Type: application/json');
     $eventId = (int) ($_POST['event_id'] ?? 0);
     $registration = cocurricularRegisterEventInterest($eventId, (int) $userId, $clubId);
     $messages = [
-        'registered' => 'Your interest has been noted for this session.',
-        'already_registered' => 'You have already expressed your interest in this event.',
+        'registered' => 'Your registration request has been submitted and is pending review.',
+        'already_registered' => 'You have already registered for this event.',
+        'pending' => 'Your registration request is already pending review.',
+        'approved' => 'You are already an approved participant for this event.',
+        'not_member' => 'You must be an approved member of this club to register for its events.',
         'invalid_event' => 'This event is not available for registration.',
         'error' => 'Something went wrong. Please try again.',
     ];
     $status = (string) ($registration['status'] ?? 'error');
+    $isSuccess = $status === 'registered';
+    if ($status === 'not_member' || $status === 'invalid_event') {
+        http_response_code(400);
+    }
     echo json_encode([
-        'success' => $status === 'registered',
+        'success' => $isSuccess,
         'status' => $status,
         'message' => $messages[$status] ?? $messages['error'],
     ], JSON_THROW_ON_ERROR);
@@ -66,6 +89,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'regis
 }
 
 $officers = cocurricularFetchClubOfficers($clubId);
+$clubElections = function_exists('cocurricularFetchActiveElectionsForClub') ? cocurricularFetchActiveElectionsForClub($clubId) : [];
+$clubAchievements = function_exists('cocurricularFetchVerifiedAchievementsForClub') ? cocurricularFetchVerifiedAchievementsForClub($clubId, 5) : [];
+$clubVolunteerSummary = function_exists('cocurricularGetStudentClubVolunteerSummary') ? cocurricularGetStudentClubVolunteerSummary($clubId, (int) $userId) : ['verified_hours' => 0.0, 'pending_hours' => 0.0, 'logs_count' => 0];
 $memberSince = !empty($membership['reviewed_at']) ? date('M j, Y', strtotime($membership['reviewed_at'])) : date('M j, Y', strtotime($membership['submitted_at']));
 $latestAnnouncements = cocurricularGetLatestClubAnnouncements($clubId, 3);
 $allAnnouncements = cocurricularGetClubAnnouncements($clubId);
@@ -159,11 +185,14 @@ $pageBannerIcon = 'fa-user-check';
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 ?>
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css?v=18" rel="stylesheet">
 
 <?php renderBreadcrumbs($breadcrumbs); ?>
 
+<div class="cc-page">
+<?php cocurricularRenderSubnav('student-club-membership'); ?>
 <main class="club-workspace">
     <header class="club-workspace-header">
         <div>
@@ -173,6 +202,9 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
             <div class="club-member-chip"><?= smsIcon('circle-check') ?> Active Member</div>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#leaveClubModal">
+                <i class="fas fa-sign-out-alt me-1"></i> Leave Club
+            </button>
         </div>
     </header>
 
@@ -227,21 +259,19 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
     </section>
 
     <section class="club-section-block" aria-labelledby="featured-title">
-        <div class="club-section-heading"><div><span class="club-section-kicker">Quick access</span><h2 id="featured-title">Featured club sections</h2></div><a href="#club-posts" class="club-text-link">Explore workspace <?= smsIcon('arrow-right') ?></a></div>
+        <div class="club-section-heading"><div><span class="club-section-kicker">Quick access</span><h2 id="featured-title">Featured club sections</h2></div><a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-portfolio.php" class="club-text-link">Printable Clearance Portfolio <?= smsIcon('arrow-right') ?></a></div>
         <div class="club-feature-grid">
             <?php
             $features = [
-                ['announcements', 'bullhorn', 'Announcements', 'Club updates and notices'],
-                ['events', 'calendar-alt', 'Events & Activities', 'Upcoming club activities'],
-                ['attendance', 'clipboard-check', 'Attendance', 'Your activity record'],
-                ['documents', 'folder-open', 'Documents', 'Shared club files'],
-                ['achievements', 'award', 'Achievements', 'Club milestones'],
-                ['elections', 'circle-check', 'Election Information', 'Leadership updates'],
-                ['volunteer-hours', 'handshake', 'Volunteer Hours', 'Your service record'],
-                ['club-posts', 'comments', 'Club Posts', 'Community updates'],
+                ['#announcements', 'bullhorn', 'Announcements', 'Club updates and notices'],
+                ['#events', 'calendar-alt', 'Events & Activities', 'Upcoming club activities'],
+                ['#attendance', 'clipboard-check', 'Attendance', 'Your activity record'],
+                ['#achievements', 'award', 'Achievements', 'Verified club milestones'],
+                ['#elections', 'circle-check', 'Election Information', 'Nominations & voting'],
+                ['#volunteer-hours', 'heart-handshake', 'Volunteer Hours', 'Your service record'],
             ];
-            foreach ($features as [$anchor, $icon, $title, $description]): ?>
-                <a class="club-feature-card" href="#<?= $anchor ?>"><span class="club-feature-icon"><?= smsIcon($icon) ?></span><strong><?= $title ?></strong><small><?= $description ?></small><span class="club-feature-view">View <?= smsIcon('arrow-right') ?></span></a>
+            foreach ($features as [$href, $icon, $title, $description]): ?>
+                <a class="club-feature-card" href="<?= htmlspecialchars($href) ?>"><span class="club-feature-icon"><?= smsIcon($icon) ?></span><strong><?= $title ?></strong><small><?= $description ?></small><span class="club-feature-view">View <?= smsIcon('arrow-right') ?></span></a>
             <?php endforeach; ?>
         </div>
     </section>
@@ -311,7 +341,10 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                         <h3>Upcoming Events</h3>
                         <div class="club-event-list">
                             <?php foreach ($upcomingClubEvents as $event): ?>
-                                <?php $eventImage = !empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . $clubId . '&event_id=' . (int) $event['id'] : ''; ?>
+                                <?php
+                                $eventImage = !empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . $clubId . '&event_id=' . (int) $event['id'] : '';
+                                $userPart = cocurricularGetEventParticipationStatus((int) $event['id'], (int) $userId);
+                                ?>
                                 <article class="club-event-card" data-content-type="event" data-content-id="<?= (int) $event['id'] ?>">
                                     <?php if ($eventImage): ?>
                                         <div class="club-event-image-wrap"><img src="<?= htmlspecialchars($eventImage, ENT_QUOTES) ?>" alt="<?= htmlspecialchars($event['title']) ?>"></div>
@@ -321,9 +354,23 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                             <span class="club-event-type"><?= htmlspecialchars($event['event_type']) ?></span>
                                             <span class="club-event-status status-<?= strtolower(str_replace(' ', '-', $event['status'])) ?>"><?= htmlspecialchars($event['status']) ?></span>
                                         </div>
+                                        <?php if (!empty($userPart['status'])): ?>
+                                            <div class="mt-2 mb-2">
+                                                <?php if ($userPart['status'] === 'Pending'): ?>
+                                                    <span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i> Registered — Pending Review</span>
+                                                <?php elseif ($userPart['status'] === 'Approved'): ?>
+                                                    <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i> Approved Participant</span>
+                                                <?php elseif ($userPart['status'] === 'Rejected'): ?>
+                                                    <span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i> Request Rejected</span>
+                                                    <?php if (!empty($userPart['rejection_note'])): ?>
+                                                        <div class="small text-danger mt-1"><strong>Reason:</strong> <?= htmlspecialchars($userPart['rejection_note']) ?></div>
+                                                    <?php endif; ?>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                         <h4><?= htmlspecialchars($event['title']) ?></h4>
                                         <ul class="club-event-meta">
-                                            <li><?= smsIcon('calendar-day') ?> <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?></li>
+                                            <li><?= smsIcon('calendar-event') ?> <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?></li>
                                             <li><?= smsIcon('clock') ?> <?= htmlspecialchars(date('h:i A', strtotime((string) $event['start_time']))) ?> - <?= htmlspecialchars(date('h:i A', strtotime((string) $event['end_time']))) ?></li>
                                             <?php if (!empty($event['venue'])): ?><li><?= smsIcon('map-pin') ?> <?= htmlspecialchars($event['venue']) ?></li><?php endif; ?>
                                         </ul>
@@ -341,7 +388,10 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                         <h3>Past Events</h3>
                         <div class="club-event-list">
                             <?php foreach ($pastClubEvents as $event): ?>
-                                <?php $eventImage = !empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . $clubId . '&event_id=' . (int) $event['id'] : ''; ?>
+                                <?php
+                                $eventImage = !empty($event['image_path']) ? BASE_URL . '/modules/cocurricular/pages/event-image.php?club_id=' . $clubId . '&event_id=' . (int) $event['id'] : '';
+                                $userPart = cocurricularGetEventParticipationStatus((int) $event['id'], (int) $userId);
+                                ?>
                                 <article class="club-event-card club-event-card-past" data-content-type="event" data-content-id="<?= (int) $event['id'] ?>">
                                     <?php if ($eventImage): ?>
                                         <div class="club-event-image-wrap"><img src="<?= htmlspecialchars($eventImage, ENT_QUOTES) ?>" alt="<?= htmlspecialchars($event['title']) ?>"></div>
@@ -351,9 +401,23 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                                             <span class="club-event-type"><?= htmlspecialchars($event['event_type']) ?></span>
                                             <span class="club-event-status status-<?= strtolower(str_replace(' ', '-', $event['status'])) ?>"><?= htmlspecialchars($event['status']) ?></span>
                                         </div>
+                                        <?php if (!empty($userPart['status'])): ?>
+                                            <div class="mt-2 mb-2">
+                                                <?php if ($userPart['status'] === 'Pending'): ?>
+                                                    <span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i> Registered — Pending Review</span>
+                                                <?php elseif ($userPart['status'] === 'Approved'): ?>
+                                                    <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i> Approved Participant</span>
+                                                <?php elseif ($userPart['status'] === 'Rejected'): ?>
+                                                    <span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i> Request Rejected</span>
+                                                    <?php if (!empty($userPart['rejection_note'])): ?>
+                                                        <div class="small text-danger mt-1"><strong>Reason:</strong> <?= htmlspecialchars($userPart['rejection_note']) ?></div>
+                                                    <?php endif; ?>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
                                         <h4><?= htmlspecialchars($event['title']) ?></h4>
                                         <ul class="club-event-meta">
-                                            <li><?= smsIcon('calendar-day') ?> <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?></li>
+                                            <li><?= smsIcon('calendar-event') ?> <?= htmlspecialchars(date('M j, Y', strtotime((string) $event['event_date']))) ?></li>
                                             <li><?= smsIcon('clock') ?> <?= htmlspecialchars(date('h:i A', strtotime((string) $event['start_time']))) ?> - <?= htmlspecialchars(date('h:i A', strtotime((string) $event['end_time']))) ?></li>
                                             <?php if (!empty($event['venue'])): ?><li><?= smsIcon('map-pin') ?> <?= htmlspecialchars($event['venue']) ?></li><?php endif; ?>
                                         </ul>
@@ -368,13 +432,134 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             </div>
         <?php endif; ?>
     </section>
-    <div class="club-empty-grid">
-        <section class="club-content-section" id="documents"><h2>Documents</h2><div class="club-empty-state compact"><?= smsIcon('folder-open') ?><p>No documents available.</p></div></section>
-        <section class="club-content-section" id="achievements"><h2>Achievements</h2><div class="club-empty-state compact"><?= smsIcon('award') ?><p>No achievements recorded yet.</p></div></section>
-        <section class="club-content-section" id="elections"><h2>Election Information</h2><div class="club-empty-state compact"><?= smsIcon('circle-check') ?><p>No election information available.</p></div></section>
-        <section class="club-content-section" id="volunteer-hours"><h2>Volunteer Hours</h2><div class="club-empty-state compact"><?= smsIcon('handshake') ?><p>No volunteer records yet.</p></div></section>
+    <div class="cc-club-widgets-grid">
+        <section class="cc-club-widget" id="achievements">
+            <div class="cc-club-widget-head">
+                <div class="cc-club-widget-title-wrap">
+                    <span class="cc-club-widget-icon tone-gold" aria-hidden="true"><?= smsIcon('award') ?></span>
+                    <h2>Achievements</h2>
+                </div>
+                <a class="cc-club-widget-link" href="<?= BASE_URL ?>/modules/cocurricular/pages/club-achievement-records.php?club_id=<?= (int) $clubId ?>">View All &rarr;</a>
+            </div>
+            <div class="cc-club-widget-body">
+                <?php if (empty($clubAchievements)): ?>
+                    <div class="club-empty-state compact"><?= smsIcon('award') ?><p>No verified club achievements recorded yet.</p></div>
+                <?php else: ?>
+                    <div class="d-flex flex-column gap-2">
+                        <?php foreach ($clubAchievements as $achItem): ?>
+                            <div class="cc-club-widget-panel">
+                                <div style="min-width:0;flex:1;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="cc-badge cc-badge-primary"><?= htmlspecialchars((string) ($achItem['level'] ?? 'School')) ?></span>
+                                        <span class="small text-muted"><?= htmlspecialchars(date('M j, Y', strtotime((string) $achItem['achieved_date']))) ?></span>
+                                    </div>
+                                    <strong class="d-block small" style="color:var(--cc-heading);"><?= htmlspecialchars((string) $achItem['title']) ?></strong>
+                                    <span class="small text-muted"><?= htmlspecialchars((string) $achItem['award_rank']) ?></span>
+                                </div>
+                                <?php if (!empty($achItem['certificate_path'])): ?>
+                                    <a class="btn btn-outline-primary btn-sm flex-shrink-0" target="_blank" rel="noopener"
+                                       href="<?= BASE_URL ?>/modules/cocurricular/pages/club-achievement-records.php?download_certificate=<?= (int) $achItem['id'] ?>">
+                                        <i class="fas fa-certificate me-1"></i> Certificate
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <section class="cc-club-widget" id="elections">
+            <div class="cc-club-widget-head">
+                <div class="cc-club-widget-title-wrap">
+                    <span class="cc-club-widget-icon" aria-hidden="true"><?= smsIcon('circle-check') ?></span>
+                    <h2>Election Information</h2>
+                </div>
+                <a class="cc-club-widget-link" href="<?= BASE_URL ?>/modules/cocurricular/pages/club-officer-elections.php?club_id=<?= (int) $clubId ?>">Open Elections &rarr;</a>
+            </div>
+            <div class="cc-club-widget-body">
+                <?php if (empty($clubElections)): ?>
+                    <div class="club-empty-state compact"><?= smsIcon('circle-check') ?><p>No active or past elections for this club yet.</p></div>
+                <?php else: ?>
+                    <div class="d-flex flex-column gap-2">
+                        <?php foreach ($clubElections as $elItem): ?>
+                            <?php
+                            $elSt = (string) ($elItem['status'] ?? '');
+                            $elBadgeCls = match ($elSt) {
+                                'Open'       => 'cc-badge-success',
+                                'Nomination' => 'cc-badge-info',
+                                'Finalized'  => 'cc-badge-primary',
+                                default      => 'cc-badge-warning',
+                            };
+                            ?>
+                            <div class="cc-club-widget-panel">
+                                <div style="min-width:0;flex:1;">
+                                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="cc-badge cc-badge-dot <?= $elBadgeCls ?>"><?= htmlspecialchars($elSt) ?></span>
+                                        <span class="small text-muted">S.Y. <?= htmlspecialchars((string) ($elItem['school_year'] ?? '')) ?></span>
+                                    </div>
+                                    <strong class="d-block small" style="color:var(--cc-heading);"><?= htmlspecialchars((string) ($elItem['title'] ?? 'Club Election')) ?></strong>
+                                </div>
+                                <a class="btn btn-<?= $elSt === 'Open' ? 'success' : 'outline-primary' ?> btn-sm flex-shrink-0"
+                                   href="<?= BASE_URL ?>/modules/cocurricular/pages/club-officer-elections.php?election_id=<?= (int) $elItem['id'] ?>">
+                                    <?= $elSt === 'Open' ? 'Vote Now' : ($elSt === 'Nomination' ? 'File Candidacy' : ($elSt === 'Finalized' ? 'View Results' : 'View')) ?>
+                                </a>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <section class="cc-club-widget" id="volunteer-hours">
+            <div class="cc-club-widget-head">
+                <div class="cc-club-widget-title-wrap">
+                    <span class="cc-club-widget-icon tone-success" aria-hidden="true"><?= smsIcon('heart-handshake') ?></span>
+                    <h2>Volunteer Hours</h2>
+                </div>
+                <a class="cc-club-widget-link" href="<?= BASE_URL ?>/modules/cocurricular/pages/volunteer-hour-tracking.php?club_id=<?= (int) $clubId ?>">Open Tracker &rarr;</a>
+            </div>
+            <div class="cc-club-widget-body">
+                <div class="cc-club-widget-panel">
+                    <div>
+                        <div class="cc-meta-item-label mb-1">Your Verified Club Service Hours</div>
+                        <div class="d-flex align-items-baseline flex-wrap gap-2">
+                            <strong class="h4 fw-bold text-success mb-0" style="font-variant-numeric:tabular-nums;"><?= number_format((float) ($clubVolunteerSummary['verified_hours'] ?? 0), 1) ?> hrs</strong>
+                            <?php if ((float) ($clubVolunteerSummary['pending_hours'] ?? 0) > 0): ?>
+                                <span class="cc-badge cc-badge-warning"><?= number_format((float) $clubVolunteerSummary['pending_hours'], 1) ?> hrs pending</span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <a class="btn btn-outline-primary btn-sm flex-shrink-0"
+                       href="<?= BASE_URL ?>/modules/cocurricular/pages/volunteer-hour-tracking.php?club_id=<?= (int) $clubId ?>">
+                        <i class="fas fa-clock me-1"></i> Log / View Hours
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section class="cc-club-widget" id="portfolio-clearance">
+            <div class="cc-club-widget-head">
+                <div class="cc-club-widget-title-wrap">
+                    <span class="cc-club-widget-icon tone-info" aria-hidden="true"><?= smsIcon('id-badge') ?></span>
+                    <h2>Co-Curricular Clearance</h2>
+                </div>
+                <a class="cc-club-widget-link" href="<?= BASE_URL ?>/modules/cocurricular/pages/student-portfolio.php">Open Portfolio &rarr;</a>
+            </div>
+            <div class="cc-club-widget-body">
+                <div class="cc-club-widget-panel">
+                    <div style="min-width:0;flex:1;">
+                        <strong class="d-block small mb-1" style="color:var(--cc-heading);">Official Co-Curricular Record</strong>
+                        <span class="small text-muted d-block">Print your verified clubs, officer roles, attendance rate, achievements, and service hours in one sheet.</span>
+                    </div>
+                    <a class="btn btn-primary btn-sm flex-shrink-0"
+                       href="<?= BASE_URL ?>/modules/cocurricular/pages/student-portfolio.php">
+                        <i class="fas fa-print me-1"></i> View &amp; Print
+                    </a>
+                </div>
+            </div>
+        </section>
     </div>
-    <section class="club-content-section" id="club-posts"><div class="club-section-heading"><div><span class="club-section-kicker">Community</span><h2>Club Posts</h2></div></div><div class="club-empty-state"><?= smsIcon('comments') ?><p>No club posts yet.</p></div></section>
 </main>
 
 <div class="modal fade cocurricular-runtime-modal" id="announcementDetailModal" tabindex="-1" aria-labelledby="announcementDetailModalLabel" aria-hidden="true">
@@ -403,7 +588,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             </div>
             <div class="modal-body" id="eventDetailModalBody"><div class="text-center py-3 text-muted">Loading event...</div></div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-primary" id="eventInterestButton">I'm Interested</button>
+                <button type="button" class="btn btn-outline-primary" id="eventInterestButton">Register for Event</button>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
@@ -415,21 +600,21 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         <div class="modal-content">
             <form id="eventInterestForm">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="eventInterestModalLabel">Participation Form</h5>
+                    <h5 class="modal-title" id="eventInterestModalLabel">Event Registration</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="small text-muted" id="eventInterestName">Let the club know you plan to participate.</p>
+                    <p class="small text-muted" id="eventInterestName">Register as a participant for this event.</p>
                     <div class="row g-3">
                         <div class="col-sm-6"><label class="form-label" for="interestStudentName">Student name</label><input id="interestStudentName" class="form-control" value="<?= htmlspecialchars($studentProfile['full_name'] ?? '', ENT_QUOTES) ?>" readonly></div>
                         <div class="col-sm-6"><label class="form-label" for="interestStudentId">Student ID</label><input id="interestStudentId" class="form-control" value="<?= htmlspecialchars($studentProfile['student_id'] ?? '', ENT_QUOTES) ?>" readonly></div>
                     </div>
                     <div class="mt-3"><label class="form-label" for="interestClub">Club</label><input id="interestClub" class="form-control" value="<?= htmlspecialchars($club['club_name']) ?>" readonly></div>
-                    <div class="form-check mt-3"><input id="interestConfirm" class="form-check-input" type="checkbox" required><label class="form-check-label" for="interestConfirm">I confirm that I am interested in participating.</label></div>
-                    <div class="mt-3"><label class="form-label" for="interestNote">Optional note</label><textarea id="interestNote" class="form-control" rows="3" maxlength="500" placeholder="Add a note for the club"></textarea></div>
-                    <div class="alert alert-info small mt-3 mb-0">Your interest will be recorded for this event.</div>
+                    <div class="form-check mt-3"><input id="interestConfirm" class="form-check-input" type="checkbox" required><label class="form-check-label" for="interestConfirm">I confirm my registration for this event.</label></div>
+                    <div class="mt-3"><label class="form-label" for="interestNote">Optional note</label><textarea id="interestNote" class="form-control" rows="3" maxlength="500" placeholder="Add a note for the club adviser"></textarea></div>
+                    <div class="alert alert-info small mt-3 mb-0">Your registration will be submitted for review by the club adviser.</div>
                 </div>
-                <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary">Submit</button></div>
+                <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary">Submit Registration</button></div>
             </form>
         </div>
     </div>
@@ -440,8 +625,8 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         <div class="modal-content">
             <div class="modal-body text-center">
                 <div class="cocurricular-interest-success-icon" aria-hidden="true"><?= smsIcon('check') ?></div>
-                <h5 class="modal-title" id="eventInterestSuccessModalLabel">Request Submitted</h5>
-                <p class="mb-0">Your participation request has been submitted and is awaiting Student Affairs approval.</p>
+                <h5 class="modal-title" id="eventInterestSuccessModalLabel">Registration Submitted</h5>
+                <p class="mb-0">Your event registration has been submitted and is awaiting Faculty Adviser review.</p>
             </div>
         </div>
     </div>
@@ -674,17 +859,6 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             window.cocurricularOpenAnnouncementModal(autoAnnouncementId);
         }
 
-        // If user clicks an announcement notification from navbar bell while on this page
-        document.addEventListener('click', function (event) {
-            const link = event.target.closest('[data-sms-notification-link]');
-            if (!link) return;
-            const href = link.getAttribute('href') || '';
-            const match = href.match(/announcement_id=(\d+)/);
-            if (match && match[1] && typeof window.cocurricularOpenAnnouncementModal === 'function') {
-                window.cocurricularOpenAnnouncementModal(match[1]);
-            }
-        });
-
         let selectedEvent = null;
         const eventModal = document.getElementById('eventDetailModal');
         const eventModalBody = document.getElementById('eventDetailModalBody');
@@ -698,6 +872,65 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         const eventInterestFeedbackTitle = document.getElementById('eventInterestFeedbackModalLabel');
         const eventInterestFeedbackMessage = document.getElementById('eventInterestFeedbackMessage');
         const eventInterestFeedbackIcon = document.getElementById('eventInterestFeedbackIcon');
+
+        window.cocurricularOpenEventModal = function (eventId) {
+            if (!eventId || !eventModal) return;
+            const modalInstance = bootstrap.Modal.getOrCreateInstance(eventModal);
+            eventModalBody.innerHTML = '<div class="text-center py-3 text-muted">Loading event...</div>';
+            eventInterestButton.classList.add('d-none');
+            eventInterestButton.disabled = true;
+            modalInstance.show();
+
+            fetch('<?= BASE_URL ?>/modules/cocurricular/pages/my-club.php?club_id=<?= (int) $clubId ?>&event_id=' + encodeURIComponent(eventId) + '&format=json', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (response) { if (!response.ok) throw new Error('Unable to load event.'); return response.json(); })
+                .then(function (data) {
+                    selectedEvent = data;
+                    const venue = data.venue ? '<li><strong>Venue:</strong> ' + escapeHtml(data.venue) + '</li>' : '';
+                    eventModalBody.innerHTML = '<span class="club-event-type">' + escapeHtml(data.event_type) + '</span><h6 class="fw-bold mt-3 mb-2">' + escapeHtml(data.title) + '</h6><ul class="club-event-meta"><li><strong>Date:</strong> ' + escapeHtml(data.event_date) + '</li><li><strong>Time:</strong> ' + escapeHtml(data.start_time) + ' - ' + escapeHtml(data.end_time) + '</li>' + venue + '</ul><div class="event-description">' + escapeHtml(data.description).replace(/\n/g, '<br>') + '</div>';
+                    const participationStatus = data.participation_status || null;
+                    eventInterestButton.classList.remove('d-none');
+                    eventInterestButton.disabled = Boolean(participationStatus && participationStatus !== 'Rejected');
+                    if (participationStatus === 'Pending') {
+                        eventInterestButton.textContent = 'Registered — Pending Review';
+                        eventModalBody.innerHTML += '<div class="alert alert-warning small mt-3 mb-0"><i class="fas fa-clock me-1"></i> <strong>Registered — Pending Review:</strong> Your registration has been submitted and is awaiting adviser review.</div>';
+                    } else if (participationStatus === 'Approved') {
+                        eventInterestButton.textContent = 'Approved Participant';
+                        eventModalBody.innerHTML += '<div class="alert alert-success small mt-3 mb-0"><i class="fas fa-check-circle me-1"></i> <strong>Approved Participant:</strong> You are approved to participate in this event.</div>';
+                    } else if (participationStatus === 'Rejected') {
+                        eventInterestButton.textContent = 'Apply Again';
+                        let rejNote = '<div class="alert alert-danger small mt-3 mb-0"><strong>Request Rejected:</strong> Registration not approved.';
+                        if (data.rejection_note) {
+                            rejNote += '<div class="mt-1"><strong>Reason:</strong> ' + escapeHtml(data.rejection_note) + '</div>';
+                        }
+                        rejNote += '</div>';
+                        eventModalBody.innerHTML += rejNote;
+                    } else {
+                        eventInterestButton.textContent = 'Register for Event';
+                    }
+                })
+                .catch(function () { eventModalBody.innerHTML = '<div class="alert alert-danger mb-0">Event details are unavailable.</div>'; });
+        };
+
+        const autoEventId = urlParams.get('event_id');
+        if (autoEventId) {
+            window.cocurricularOpenEventModal(autoEventId);
+        }
+
+        // If user clicks an announcement or event notification from navbar bell while on this page
+        document.addEventListener('click', function (event) {
+            const link = event.target.closest('[data-sms-notification-link]');
+            if (!link) return;
+            const href = link.getAttribute('href') || '';
+            const matchAnn = href.match(/announcement_id=(\d+)/);
+            if (matchAnn && matchAnn[1] && typeof window.cocurricularOpenAnnouncementModal === 'function') {
+                window.cocurricularOpenAnnouncementModal(matchAnn[1]);
+                return;
+            }
+            const matchEv = href.match(/event_id=(\d+)/);
+            if (matchEv && matchEv[1] && typeof window.cocurricularOpenEventModal === 'function') {
+                window.cocurricularOpenEventModal(matchEv[1]);
+            }
+        });
 
         function resetInterestSubmitButton() {
             eventInterestSubmitButton.disabled = false;
@@ -718,24 +951,7 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
         document.querySelectorAll('[data-event-id]').forEach(function (button) {
             button.addEventListener('click', function () {
                 const eventId = button.getAttribute('data-event-id');
-                eventModalBody.innerHTML = '<div class="text-center py-3 text-muted">Loading event...</div>';
-                eventInterestButton.classList.add('d-none');
-                eventInterestButton.disabled = true;
-                fetch('<?= BASE_URL ?>/modules/cocurricular/pages/my-club.php?club_id=<?= (int) $clubId ?>&event_id=' + encodeURIComponent(eventId) + '&format=json', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-                    .then(function (response) { if (!response.ok) throw new Error('Unable to load event.'); return response.json(); })
-                    .then(function (data) {
-                        selectedEvent = data;
-                        const venue = data.venue ? '<li><strong>Venue:</strong> ' + escapeHtml(data.venue) + '</li>' : '';
-                        eventModalBody.innerHTML = '<span class="club-event-type">' + escapeHtml(data.event_type) + '</span><h6 class="fw-bold mt-3 mb-2">' + escapeHtml(data.title) + '</h6><ul class="club-event-meta"><li><strong>Date:</strong> ' + escapeHtml(data.event_date) + '</li><li><strong>Time:</strong> ' + escapeHtml(data.start_time) + ' - ' + escapeHtml(data.end_time) + '</li>' + venue + '</ul><div class="event-description">' + escapeHtml(data.description).replace(/\n/g, '<br>') + '</div>';
-                        const participationStatus = data.participation_status || null;
-                        eventInterestButton.classList.remove('d-none');
-                        eventInterestButton.disabled = Boolean(participationStatus && participationStatus !== 'Rejected');
-                        eventInterestButton.textContent = participationStatus === 'Pending' ? 'Pending Approval' : participationStatus === 'Approved' ? 'Approved' : participationStatus === 'Rejected' ? 'Apply Again' : "I'm Interested";
-                        if (participationStatus === 'Rejected' && data.rejection_note) {
-                            eventModalBody.innerHTML += '<div class="alert alert-warning small mt-3 mb-0"><strong>Reason:</strong> ' + escapeHtml(data.rejection_note) + '</div>';
-                        }
-                    })
-                    .catch(function () { eventModalBody.innerHTML = '<div class="alert alert-danger mb-0">Event details are unavailable.</div>'; });
+                window.cocurricularOpenEventModal(eventId);
             });
         });
 
@@ -758,8 +974,8 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
             fetch('<?= BASE_URL ?>/modules/cocurricular/pages/my-club.php?club_id=<?= (int) $clubId ?>', {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: new URLSearchParams({ action: 'register_event_interest', event_id: String(selectedEvent.id) })
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': '<?= e(csrfToken()) ?>' },
+                body: new URLSearchParams({ action: 'register_event_interest', event_id: String(selectedEvent.id), csrf_token: '<?= e(csrfToken()) ?>' })
             })
                 .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.message || 'Unable to register interest.'); return data; }); })
                 .then(function (data) {
@@ -767,15 +983,20 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
                     bootstrap.Modal.getOrCreateInstance(eventModal).hide();
                     if (data.status === 'registered') {
                         bootstrap.Modal.getOrCreateInstance(eventInterestSuccessModal).show();
-                        window.setTimeout(function () { bootstrap.Modal.getOrCreateInstance(eventInterestSuccessModal).hide(); }, 2800);
+                        window.setTimeout(function () {
+                            bootstrap.Modal.getOrCreateInstance(eventInterestSuccessModal).hide();
+                            window.location.reload();
+                        }, 1800);
                     } else if (data.status === 'pending') {
-                        showInterestFeedback('Request Pending', 'Your application is already pending.', false);
+                        showInterestFeedback('Request Pending', 'Your registration is already pending review.', false);
                     } else if (data.status === 'approved') {
-                        showInterestFeedback('Already Approved', 'You are already approved for this event.', false);
+                        showInterestFeedback('Already Approved', 'You are already an approved participant for this event.', false);
                     } else if (data.status === 'already_registered') {
                         showInterestFeedback('Already Registered', data.message, false);
+                    } else if (data.status === 'not_member') {
+                        showInterestFeedback('Not an Approved Member', data.message, true);
                     } else {
-                        showInterestFeedback('Something went wrong.', data.message, true);
+                        showInterestFeedback('Notice', data.message, true);
                     }
                     resetInterestSubmitButton();
                 })
@@ -949,9 +1170,36 @@ require_once __DIR__ . '/../../../includes/layout-start.php';
     });
 </script>
 
-<div class="mt-4 d-flex flex-wrap gap-2">
-    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-outline-secondary">Back to My Club Memberships</a>
-    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-primary">Browse Clubs</a>
+<!-- Modal: Leave Club Confirmation -->
+<div class="modal fade cocurricular-modal" id="leaveClubModal" tabindex="-1" aria-labelledby="leaveClubModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="">
+                <?= csrfField() ?>
+                <input type="hidden" name="action" value="leave_club">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="leaveClubModalLabel">Leave Club</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">Are you sure you want to resign from <strong><?= htmlspecialchars((string) $club['club_name']) ?></strong>?</p>
+                    <p class="small text-muted mb-0">You will lose access to the private workspace, announcements, and member activities. You may apply again in the future if you wish to rejoin.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">
+                        <i class="fas fa-sign-out-alt me-1"></i> Confirm Resignation
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 </div>
 
+<div class="mt-4 d-flex flex-wrap gap-2">
+    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/student-club-membership.php" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Back to My Club Memberships</a>
+    <a href="<?= BASE_URL ?>/modules/cocurricular/pages/club-directory.php" class="btn btn-outline-primary btn-sm"><i class="fas fa-compass me-1"></i> Browse Clubs</a>
+</div>
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

@@ -1,11 +1,12 @@
 <?php
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../includes/authentication.php';
+require_once __DIR__ . '/../../../includes/security.php';
 require_once __DIR__ . '/../../../includes/uploads.php';
 require_once __DIR__ . '/../includes/cocurricular-db.php';
 
 requireAuth();
-if (getCurrentUserRoleKey() !== 'osa' || !userCanAccessModule('cocurricular')) {
+if (!smsRoleAllowedForModule(['osa', 'staff'], 'cocurricular')) {
     http_response_code(403);
     exit('Unauthorized');
 }
@@ -29,6 +30,7 @@ function cocurricularRemoveStoredAnnouncementImage(string $path): void
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireCsrf($_POST['csrf_token'] ?? null);
     $action = $_POST['action'] ?? '';
     $clubId = (int) ($_POST['club_id'] ?? 0);
     $title = trim((string) ($_POST['title'] ?? ''));
@@ -153,25 +155,37 @@ $announcements = cocurricularGetAnnouncementsForManagement();
 
 require_once __DIR__ . '/../../../includes/breadcrumbs.php';
 require_once __DIR__ . '/../../../includes/layout-start.php';
+require_once __DIR__ . '/../includes/cocurricular-ui.php';
+cocurricularUiStylesheetTags();
 renderBreadcrumbs($breadcrumbs);
 ?>
-<link href="<?= BASE_URL ?>/modules/cocurricular/assets/css/cocurricular.css?v=3" rel="stylesheet">
 
-<div class="d-flex justify-content-between align-items-center gap-3 mb-3 flex-wrap">
-    <div>
-        <h1 class="h4 mb-0">Club Announcements</h1>
+<div class="cc-page">
+<?php cocurricularRenderSubnav('overview'); ?>
+
+<header class="cc-hero">
+    <div class="cc-hero-inner">
+        <div class="cc-hero-copy">
+            <div class="cc-hero-eyebrow">
+                <i class="fas fa-bullhorn"></i> Co-Curricular &middot; Official Bulletins
+            </div>
+            <h1 class="cc-hero-title">Club Announcements</h1>
+            <p class="cc-hero-subtitle">Publish pinned bulletins, official notices, and AI-assisted club updates across recognized student organizations.</p>
+        </div>
+        <div class="cc-hero-actions">
+            <button type="button" class="cc-btn-gold" data-bs-toggle="modal" data-bs-target="#announcementModal" data-mode="create">
+                <i class="fas fa-plus-circle"></i> Create Announcement
+            </button>
+        </div>
     </div>
-    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#announcementModal" data-mode="create">
-        <i class="fas fa-plus me-1"></i>Create Announcement
-    </button>
-</div>
+</header>
 
 <?php if ($notice !== ''): ?>
-    <div class="alert alert-success"><?= htmlspecialchars($notice) ?></div>
+    <div class="alert alert-success cc-alert mb-4"><?= htmlspecialchars($notice) ?></div>
 <?php endif; ?>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-danger">
+    <div class="alert alert-danger cc-alert mb-4">
         <ul class="mb-0">
             <?php foreach ($errors as $error): ?>
                 <li><?= htmlspecialchars($error) ?></li>
@@ -180,21 +194,33 @@ renderBreadcrumbs($breadcrumbs);
     </div>
 <?php endif; ?>
 
-<section class="card">
-    <div class="card-header"><h2 class="h5 mb-0">Announcement List</h2></div>
-    <div class="card-body">
+<section class="cc-card">
+    <div class="cc-card-header">
+        <div>
+            <h2 class="cc-card-title"><i class="fas fa-list-alt text-primary"></i> Announcement List</h2>
+            <p class="cc-card-subtitle">Active campus and organization bulletins.</p>
+        </div>
+        <span class="cc-badge cc-badge-primary"><?= count($announcements) ?> announcement<?= count($announcements) === 1 ? '' : 's' ?></span>
+    </div>
+    <div class="cc-card-body p-0">
         <?php if (empty($announcements)): ?>
-            <div class="alert alert-info mb-0">No announcements have been created yet.</div>
+            <div class="p-4">
+                <div class="cc-empty border-0">
+                    <div class="cc-empty-icon"><i class="fas fa-bullhorn"></i></div>
+                    <h3 class="cc-empty-title">No Announcements Yet</h3>
+                    <p class="cc-empty-text mb-0">Create your first club announcement to inform students of upcoming activities and advisories.</p>
+                </div>
+            </div>
         <?php else: ?>
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
+                <table class="cc-table" data-cc-paginate="1" data-cc-page-size="12">
                     <thead>
                         <tr>
                             <th>Club</th>
                             <th>Title</th>
                             <th>Date</th>
                             <th>Status</th>
-                            <th>Actions</th>
+                            <th class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -215,22 +241,27 @@ renderBreadcrumbs($breadcrumbs);
                                         <span class="badge rounded-pill bg-secondary">Standard</span>
                                     <?php endif; ?>
                                 </td>
-                                <td>
-                                    <div class="d-flex gap-2 flex-wrap">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#announcementModal" data-mode="edit"
+                                <td class="text-end announcement-actions-cell">
+                                    <div class="cocurricular-table-actions justify-content-end">
+                                        <button type="button" class="btn btn-outline-primary cocurricular-icon-btn" data-bs-toggle="modal" data-bs-target="#announcementModal" data-mode="edit"
                                             data-id="<?= (int) $announcement['id'] ?>"
                                             data-club-id="<?= (int) $announcement['club_id'] ?>"
                                             data-title="<?= htmlspecialchars($announcement['title'], ENT_QUOTES) ?>"
                                             data-content="<?= htmlspecialchars($announcement['content'], ENT_QUOTES) ?>"
                                             data-posted-at="<?= htmlspecialchars(date('Y-m-d', strtotime($announcement['posted_at']))) ?>"
                                             data-is-pinned="<?= !empty($announcement['is_pinned']) ? '1' : '0' ?>"
-                                            data-image-url="<?= htmlspecialchars((!empty($announcement['attachment_path']) && preg_match('~^https?://~i', (string) $announcement['attachment_path'])) ? (string) $announcement['attachment_path'] : (!empty($announcement['attachment_path']) && str_starts_with(ltrim(str_replace('\\', '/', (string) $announcement['attachment_path']), '/'), 'cocurricular_announcements/') ? BASE_URL . '/modules/cocurricular/pages/announcement-image.php?club_id=' . (int) $announcement['club_id'] . '&announcement_id=' . (int) $announcement['id'] : ''), ENT_QUOTES) ?>">
-                                            Edit
+                                            data-image-url="<?= htmlspecialchars((!empty($announcement['attachment_path']) && preg_match('~^https?://~i', (string) $announcement['attachment_path'])) ? (string) $announcement['attachment_path'] : (!empty($announcement['attachment_path']) && str_starts_with(ltrim(str_replace('\\', '/', (string) $announcement['attachment_path']), '/'), 'cocurricular_announcements/') ? BASE_URL . '/modules/cocurricular/pages/announcement-image.php?club_id=' . (int) $announcement['club_id'] . '&announcement_id=' . (int) $announcement['id'] : ''), ENT_QUOTES) ?>"
+                                            aria-label="Edit Announcement"
+                                            title="Edit Announcement">
+                                            <i class="fas fa-edit" aria-hidden="true"></i>
                                         </button>
                                         <form method="post" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-announcements.php" class="d-inline" onsubmit="return confirm('Delete this announcement?');">
+                                            <?= csrfField() ?>
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="announcement_id" value="<?= (int) $announcement['id'] ?>">
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                            <button type="submit" class="btn btn-outline-danger cocurricular-icon-btn" aria-label="Delete Announcement" title="Delete Announcement">
+                                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                                            </button>
                                         </form>
                                     </div>
                                 </td>
@@ -247,6 +278,7 @@ renderBreadcrumbs($breadcrumbs);
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <form method="post" enctype="multipart/form-data" action="<?= BASE_URL ?>/modules/cocurricular/pages/student-affairs-announcements.php">
+                <?= csrfField() ?>
                 <div class="modal-header">
                     <h2 class="modal-title h5 mb-0" id="announcementModalLabel">Announcement</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -437,11 +469,15 @@ renderBreadcrumbs($breadcrumbs);
             removeImage.checked = false;
         });
 
+        let osaAiRegenCount = 0;
+
         generateAiBtn.addEventListener('click', function () {
-            if (isAiGenerated.value === '1' || titleField.value.trim() !== '' || contentField.value.trim() !== '') {
+            const isRegen = isAiGenerated.value === '1' || titleField.value.trim() !== '' || contentField.value.trim() !== '';
+            if (isRegen) {
                 if (!confirm('Generate a new AI draft? Your current announcement content will be updated with the AI draft.')) {
                     return;
                 }
+                osaAiRegenCount++;
             }
 
             const topicVal = aiTopic.value.trim();
@@ -458,20 +494,25 @@ renderBreadcrumbs($breadcrumbs);
             aiErrorAlert.classList.add('d-none');
             generateAiBtn.disabled = true;
             aiBtnIcon.className = 'fas fa-spinner fa-spin me-1';
-            aiBtnText.textContent = 'Generating draft...';
+            aiBtnText.textContent = isRegen ? 'Regenerating draft...' : 'Generating draft...';
 
             const payload = {
                 club_id: clubField.value,
                 title: titleVal || topicVal,
                 topic: topicVal || titleVal,
                 details: detailsVal || contentVal,
+                is_regenerate: isRegen ? 1 : 0,
+                variation: isRegen ? osaAiRegenCount : 0,
+                variation_seed: Date.now(),
+                csrf_token: '<?= e(csrfToken()) ?>'
             };
 
             fetch('<?= BASE_URL ?>/modules/cocurricular/endpoints/generate-announcement.php', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest'
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': '<?= e(csrfToken()) ?>'
                 },
                 body: JSON.stringify(payload)
             })
@@ -524,4 +565,6 @@ renderBreadcrumbs($breadcrumbs);
     });
 </script>
 
+</div>
+<?php cocurricularUiScriptTag(); ?>
 <?php require_once __DIR__ . '/../../../includes/layout-end.php'; ?>

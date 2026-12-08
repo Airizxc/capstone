@@ -67,6 +67,11 @@ function cocurricularGetFcmOAuth2AccessToken(?array $credentials = null): ?strin
 {
     static $cachedToken = null;
     static $expiresAt = 0;
+    static $fcmNetworkBlocked = false;
+
+    if ($fcmNetworkBlocked) {
+        return null;
+    }
 
     if ($cachedToken !== null && time() < ($expiresAt - 60)) {
         return $cachedToken;
@@ -118,23 +123,29 @@ function cocurricularGetFcmOAuth2AccessToken(?array $credentials = null): ?strin
             CURLOPT_POSTFIELDS => $postFields,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
-            CURLOPT_TIMEOUT => 10,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
         ]);
         $responseRaw = curl_exec($ch);
+        $curlErr = curl_errno($ch);
         curl_close($ch);
+        if ($curlErr !== 0) {
+            $fcmNetworkBlocked = true;
+        }
     } else {
         $ctx = stream_context_create([
             'http' => [
                 'method' => 'POST',
                 'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
                 'content' => $postFields,
-                'timeout' => 10,
+                'timeout' => 3,
             ],
         ]);
         $responseRaw = @file_get_contents($tokenUrl, false, $ctx);
     }
 
     if ($responseRaw === false || $responseRaw === '') {
+        $fcmNetworkBlocked = true;
         error_log('cocurricularGetFcmOAuth2AccessToken error: OAuth token request failed.');
         return null;
     }
@@ -238,7 +249,8 @@ function cocurricularSendFcmMessageToToken(
             CURLOPT_POSTFIELDS => $payloadJson,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT => 10,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
         ]);
         $responseRaw = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -250,7 +262,7 @@ function cocurricularSendFcmMessageToToken(
                 'header' => implode("\r\n", $headers) . "\r\n",
                 'content' => $payloadJson,
                 'ignore_errors' => true,
-                'timeout' => 10,
+                'timeout' => 3,
             ],
         ]);
         $responseRaw = @file_get_contents($fcmEndpoint, false, $ctx);
@@ -348,6 +360,18 @@ function cocurricularSendFcmNotification(
             'failed' => 0,
             'deactivated' => 0,
             'message' => 'No active FCM tokens found for target recipients.',
+        ];
+    }
+
+    $accessToken = cocurricularGetFcmOAuth2AccessToken($credentials);
+    if (!$accessToken) {
+        return [
+            'success' => false,
+            'attempted' => 0,
+            'sent' => 0,
+            'failed' => 0,
+            'deactivated' => 0,
+            'message' => 'FCM OAuth2 authentication failed or outbound network blocked.',
         ];
     }
 

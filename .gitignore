@@ -19,6 +19,7 @@ storage/keys/*
 
 # Database dumps, backups, and user uploads
 *.sql
+!modules/cocurricular/database/*.sql
 *.sqlite
 *.db
 storage/backups/*
